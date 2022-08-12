@@ -2,10 +2,13 @@
 Copyright (C) 2022 JABIL
 
 '''
+from pathlib import Path
+from ..utilties import *
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
            'SemanticSegmDataset']
+
 
 class BaseDataset:
     '''
@@ -13,7 +16,7 @@ class BaseDataset:
     (classification, obj_detection, obj_detection_oriented,
     instance_segmentation, semantic_segmentation).
     '''
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         '''
         imgs: list of imgs
             supported format:
@@ -32,8 +35,17 @@ class BaseDataset:
 
         color_mode: one of [None, 'L', 'RGB']
         '''
+        assert imgs is not None
+
+        if len(imgs) > 0 and isinstance(imgs[0], str):
+            imgs = [Path(img) for img in imgs]
         self.imgs = imgs
+
+        if infos is None:
+            infos = [None] * len(imgs)
         self.infos = infos
+
+        assert len(self.imgs) == len(self.infos)
 
         self.color_mode = color_mode
 
@@ -80,13 +92,40 @@ class BaseDataset:
     def sorted(self, func, reverse=False):
         pass
 
-    def from_folders(self, folders):
-        pass
+    @classmethod
+    def from_folders(cls, folders, recurse=True, followlinks=True):
+        '''
+        in:
+            folders (path or list of path):
+                - '/path/of/img_dir'
+                - ['/path/of/img_dir1', '/path/of/img_dir2']
+
+            recurse (bool)
+            followlinks (bool)
+        '''
+        if isinstance(folders, (list, tuple)):
+            imgs = []
+            for path in folders:
+                imgs += list_imgs(path, recurse=recurse, followlinks=followlinks)
+        else:
+            imgs = list_imgs(folders, recurse=True, followlinks=True)
+
+        return cls(imgs)
 
     def info_from_func(self, func):
-        pass
+        ''' gen image info from cutsom function
+        in:
+            func (callable):
+                eg:    def xx_info_func(img_path):
+                           return img_path.parent.name
+        '''
+        info_list_class = self.infos.__class__
+        info_list = [func(img) for img in self.imgs]
+        self.infos = info_list_class(info_list)
+        return self
 
-    def from_dltp(self, path):
+    @classmethod
+    def from_dltp(cls, path):
         pass
 
     def to_dltp(self, path, open_with_dlt=True):
@@ -124,7 +163,7 @@ class BaseDataset:
 
 
 class ClassificationDataset(BaseDataset):
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         super.__init__(imgs, infos, color_mode=color_mode)
         self.infos = ClassificationLabelInfoList(infos)
 

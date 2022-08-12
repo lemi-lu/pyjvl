@@ -13,7 +13,7 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
 
 
 class BaseLabelInfo(dict):
-    def __init__(self, info):
+    def __init__(self, info=None):
         if info is not None:
             super().__init__(info)
 
