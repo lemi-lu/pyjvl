@@ -15,9 +15,13 @@ def _list_files(p, f, extensions):
     return res
 
 
-def list_files(path):
+def list_files(path, recurse=True, extensions=None, followlinks=True):
     '''
-    in: path (directory path): '/path/of/dir'
+    in:
+        path (directory path): '/path/of/dir'
+        recurse (bool)
+        extensions (list): ['.jpg', '.png', ...]
+        followlinks (bool):
     out: ['/path/of/dir/a.txt', '/path/of/dir/b/c.xml', ...]
     '''
     import os
@@ -33,7 +37,11 @@ def list_files(path):
 
 def list_imgs(path, check_ext=True, recurse=True, followlinks=True):
     '''
-    in: path (directory path): '/path/of/img_dir'
+    in:
+        path (directory path): '/path/of/img_dir'
+        check_ext (bool)
+        recurse (bool)
+        followlinks (bool)
     out: ['/path/of/img_dir/a.png', '/path/of/img_dir/b/c.jpg', ...]
     '''
     import mimetypes
@@ -45,6 +53,12 @@ def list_imgs(path, check_ext=True, recurse=True, followlinks=True):
 def delete_invalid_imgs(path, recurse=True, followlinks=True, check_img_data=False):
     '''
     Delete all invalid images from the directory.
+
+    in:
+        path (directory path): '/path/of/img_dir'
+        check_ext (bool)
+        recurse (bool)
+        followlinks (bool)
     '''
     from PIL import Image
 

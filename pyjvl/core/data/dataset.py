@@ -3,7 +3,8 @@ Copyright (C) 2022 JABIL
 
 '''
 from pathlib import Path
-from ..utilties import *
+from ..utilities import *
+from .label_info import *
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -51,10 +52,11 @@ class BaseDataset:
 
         self.train_numpy_tfms = list()
         self.valid_numpy_tfms = list()
+
+        self.to_tensor_tfm = None
+
         self.train_tensor_tfms = list()
         self.valid_tensor_tfms = list()
-        self.train_batch_tensor_tfms = list()
-        self.valid_batch_tensor_tfms = list()
 
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
@@ -62,25 +64,44 @@ class BaseDataset:
     def random_split(self, train_pct=6, valid_pct=2, test_pct=2):
         pass
 
-    def split(self, func):
+    def split_by_func(self, func):
         pass
 
     def update(self, other):
         pass
 
-    def __add__(self, other)
+    def __add__(self, other):
         pass
 
     def __len__(self):
-        pass
+        '''
+        return the number of items in this dataset
+        '''
+        return len(self.imgs)
 
     def __getitem__(self, idx):
-        pass
+        '''
+        a.__getitem__[idx] <==> a[idx]
+
+        return img and info after transform
+        '''
+        img, info = self.imgs[idx], self.infos[idx]
+        img_path = None
+        if isinstance(img, (str, Path)):
+            img_path = img
+            img = open_img(img_path, self.color_mode)
+        img, info = self._do_numpy_tfms(img, info, idx, img_path)
+        img_t, info_t = self._to_sensor(img, info)
+        img_t, info_t = self._do_tensor_tfms(img_t, info_t)
+        return img_t, info_t
 
     def labelset(self):
-        pass
+        '''
+        return labelset
+        '''
+        return self.infos.labelset()
 
-    def filter(self, func):
+    def filter_by_func(self, func):
         pass
 
     def find_idxs(self, func):
@@ -89,7 +110,7 @@ class BaseDataset:
     def filter_by_idxs(self, idxs):
         pass
 
-    def sorted(self, func, reverse=False):
+    def sorted(self, func=None, reverse=False):
         pass
 
     @classmethod
@@ -126,67 +147,188 @@ class BaseDataset:
 
     @classmethod
     def from_dltp(cls, path):
-        pass
+        raise NotImplementedError
 
-    def to_dltp(self, path, open_with_dlt=True):
-        pass
+    def to_dltp(self, path):
+        raise NotImplementedError
 
-    def data_module(self, bs=8, num_workers=4, batch_sampler='balance'):
+    def data_module(self, bs=8, num_workers=4, batch_sampler='balance',
+                    train_batch_tfms=None, valid_batch_tfms=None):
         pass
 
     def set_numpy_tfms(self, train_tfms, valid_tfms):
-        pass
+        '''
+        set tfms for numpy format
+        '''
+        # TODO: tfms validity check
+        self.train_numpy_tfms = train_tfms
+        self.valid_numpy_tfms = valid_tfms
 
     def get_numpy_tfms(self):
-        pass
+        return (self.train_numpy_tfms, self.valid_numpy_tfms)
+
+    def set_to_tensor_tfm(self, to_tensor_tfm):
+        '''
+        to_tensor_tfm (callable):
+            eg: def to_tensor_tfm(img, info, labelset):
+                    from torchvision.transforms.functional import to_tensor
+                    img_t = to_tensor(img)
+                    ...
+                    return img_t, info_t
+        '''
+        # TODO: to_tensor_tfm validity check
+        self.to_tensor_tfm = to_tensor_tfm
 
     def set_tensor_tfms(self, train_tfms, valid_tfms):
-        pass
+        '''
+        set tfms for pytorch tensor format
+        '''
+        # TODO: tfms validity check
+        self.train_tensor_tfms = train_tfms
+        self.valid_tensor_tfms = valid_tfms
 
     def get_tensor_tfms(self):
-        pass
+        return (self.train_tensor_tfms, self.valid_tensor_tfms)
 
-    def set_tensor_batch_tfms(self, train_tfms, valid_tfms):
-        pass
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
 
-    def get_tensor_batch_tfms(self):
-        pass
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_numpy_tfms(self, img, info, idx, img_path):
+        tfms = self.train_numpy_tfms if info.split_type == 'train' else self.valid_numpy_tfms
+        for tfm in tfms:
+            if hasattr(tfm, '__module__'):
+                if tfm.__module__.startswith('imgaug.'):
+                    img, info = self._do_imgaug_tfm(img, info, tfm)
+                    continue
+                elif tfm.__module__.startswith('albumentations.'):
+                    img, info = self._do_albumentations_tfm(img, info, tfm)
+                    continue
+            if hasattr(tfm, '__code__'):
+                if tfm.__code__.co_argcount == 1:
+                    img = tfm(img)
+                    continue
+                elif tfm.__code__.co_argcount == 2:
+                    img, info = tfm(img, info)
+                    continue
+            img, info = tfm(img, info, idx, img_path)
+        return img, info
+
+    def _to_tensor(self, img, info):
+        labelset = self.infos.labelset()
+        img_t, info_t = self.to_tensor_tfm(img, info, labelset)
+        return img_t, info_t
+
+    def _do_tensor_tfms(self, img_t, info_t):
+        tfms = self.train_tensor_tfms if info.split_type == 'train' else self.valid_tensor_tfms
+        for tfm in tfms:
+            img_t, info_t = tfm(img_t, info_t)
+        return img_t, info_t
 
     def show(self, idxs=None):
         pass
 
-    def show_tensor_batch(self):
-        pass
-
     def show_dist(self):
-        pass
+        self.infos.show_dist()
 
 
 class ClassificationDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
-        super.__init__(imgs, infos, color_mode=color_mode)
-        self.infos = ClassificationLabelInfoList(infos)
+        super().__init__(imgs, infos, color_mode)
+        self.infos = ClassificationLabelInfoList(self.infos)
+        self.to_tensor_tfm = None
+
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    @classmethod
+    def from_dltp(cls, path):
+        raise NotImplementedError
+
+    def to_dltp(self, path):
+        raise NotImplementedError
 
 
 class ObjDetectionDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
-        super.__init__(imgs, infos, color_mode=color_mode)
-        self.infos = ObjDetectionLabelInfoList(infos)
+        super().__init__(imgs, infos, color_mode)
+        self.infos = ObjDetectionLabelInfoList(self.infos)
+        self.to_tensor_tfm = None
+
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    @classmethod
+    def from_dltp(cls, path):
+        raise NotImplementedError
+
+    def to_dltp(self, path):
+        raise NotImplementedError
 
 
 class ObjDetectionOrientedDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
-        super.__init__(imgs, infos, color_mode=color_mode)
-        self.infos = ObjDetectionOrientedLabelInfoList(infos)
+        super().__init__(imgs, infos, color_mode)
+        self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
+        self.to_tensor_tfm = None
+
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    @classmethod
+    def from_dltp(cls, path):
+        raise NotImplementedError
+
+    def to_dltp(self, path):
+        raise NotImplementedError
 
 
 class InstanceSegmDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
-        super.__init__(imgs, infos, color_mode=color_mode)
-        self.infos = InstanceSegmLabelInfoList(infos)
+        super().__init__(imgs, infos, color_mode)
+        self.infos = InstanceSegmLabelInfoList(self.infos)
+        self.to_tensor_tfm = None
+
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    @classmethod
+    def from_dltp(cls, path):
+        raise NotImplementedError
+
+    def to_dltp(self, path):
+        raise NotImplementedError
 
 
 class SemanticSegmDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
-        super.__init__(imgs, infos, color_mode=color_mode)
-        self.infos = SemanticSegmLabelInfoList(infos)
+        super().__init__(imgs, infos, color_mode)
+        self.infos = SemanticSegmLabelInfoList(self.infos)
+        self.to_tensor_tfm = None
+
+    def _do_imgaug_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    def _do_albumentations_tfm(self, img, info, tfm):
+        raise NotImplementedError
+
+    @classmethod
+    def from_dltp(cls, path):
+        raise NotImplementedError
+
+    def to_dltp(self, path):
+        raise NotImplementedError

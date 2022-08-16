@@ -25,7 +25,7 @@ class BaseLabelInfo(dict):
 
 
 class ClassificationLabelInfo(BaseLabelInfo):
-    def __init__(self, info=None)
+    def __init__(self, info=None):
         super().__init__(info)
         if 'label' not in self:
             self['label'] = None
