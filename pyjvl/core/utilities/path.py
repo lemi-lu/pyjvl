@@ -28,11 +28,11 @@ def list_files(path, recurse=True, extensions=None, followlinks=True):
     if recurse:
         res = []
         for p, _, f in os.walk(path, followlinks=followlinks):
-            res += _get_files(p, f, extensions)
+            res += _list_files(p, f, extensions)
         return res
     else:
         f = [o for o in os.listdir(path)]
-        return _get_files(path, f, extensions)
+        return _list_files(path, f, extensions)
 
 
 def list_imgs(path, check_ext=True, recurse=True, followlinks=True):

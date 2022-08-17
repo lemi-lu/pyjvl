@@ -246,6 +246,9 @@ class ClassificationDataset(BaseDataset):
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
 
+    def info_from_folder(self, k=-1):
+        return self.info_from_func(lambda img_path: {'label': img_path.parent.parts[k]})
+
     @classmethod
     def from_dltp(cls, path):
         raise NotImplementedError
