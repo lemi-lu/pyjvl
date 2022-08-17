@@ -3,6 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 from enum import Enum
+from copy import deepcopy
 
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -10,6 +11,10 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'ObjDetectionOrientedLabelInfo', 'ObjDetectionOrientedLabelInfoList',
            'InstanceSegmLabelInfo', 'InstanceSegmLabelInfoList',
            'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList']
+
+
+def _label_idx(labelset, label):
+    return labelset.index(label) if label in labelset and label else -1
 
 
 class BaseLabelInfo(dict):
@@ -23,6 +28,9 @@ class BaseLabelInfo(dict):
     def labels(self):
         raise NotImplementedError
 
+    def to_tensor(self, labelset):
+        raise NotImplementedError
+
 
 class ClassificationLabelInfo(BaseLabelInfo):
     def __init__(self, info=None):
@@ -32,6 +40,11 @@ class ClassificationLabelInfo(BaseLabelInfo):
 
     def labels(self):
         return [self['label']]
+
+    def to_tensor(self, labelset):
+        info_t = deepcopy(self)
+        info_t['label'] = _label_idx(labelset, self['label'])
+        return info_t
 
 
 class ObjDetectionLabelInfo(BaseLabelInfo):

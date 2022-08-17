@@ -20,7 +20,7 @@ def open_img(path, mode=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # EXIF warning from TiffPlugin
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-        x = Image.open(fn)
+        x = Image.open(path)
         if mode and x.mode != mode:
             x = x.convert(mode)
     return np.asarray(x)

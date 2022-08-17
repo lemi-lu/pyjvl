@@ -53,8 +53,6 @@ class BaseDataset:
         self.train_numpy_tfms = list()
         self.valid_numpy_tfms = list()
 
-        self.to_tensor_tfm = None
-
         self.train_tensor_tfms = list()
         self.valid_tensor_tfms = list()
 
@@ -152,9 +150,10 @@ class BaseDataset:
     def to_dltp(self, path):
         raise NotImplementedError
 
-    def data_module(self, bs=8, num_workers=4, batch_sampler='balance',
+    def to_data_module(self, bs=8, num_workers=4, batch_sampler='balance',
                     train_batch_tfms=None, valid_batch_tfms=None):
-        pass
+        '''
+        '''
 
     def set_numpy_tfms(self, train_tfms, valid_tfms):
         '''
@@ -166,18 +165,6 @@ class BaseDataset:
 
     def get_numpy_tfms(self):
         return (self.train_numpy_tfms, self.valid_numpy_tfms)
-
-    def set_to_tensor_tfm(self, to_tensor_tfm):
-        '''
-        to_tensor_tfm (callable):
-            eg: def to_tensor_tfm(img, info, labelset):
-                    from torchvision.transforms.functional import to_tensor
-                    img_t = to_tensor(img)
-                    ...
-                    return img_t, info_t
-        '''
-        # TODO: to_tensor_tfm validity check
-        self.to_tensor_tfm = to_tensor_tfm
 
     def set_tensor_tfms(self, train_tfms, valid_tfms):
         '''
@@ -217,12 +204,15 @@ class BaseDataset:
         return img, info
 
     def _to_tensor(self, img, info):
-        labelset = self.infos.labelset()
-        img_t, info_t = self.to_tensor_tfm(img, info, labelset)
+        from torchvision.transforms.functional import to_tensor
+
+        labelset = self.labelset()
+        img_t = to_tensor(img)
+        info_t = info.to_tensor(labelset)
         return img_t, info_t
 
     def _do_tensor_tfms(self, img_t, info_t):
-        tfms = self.train_tensor_tfms if info.split_type == 'train' else self.valid_tensor_tfms
+        tfms = self.train_tensor_tfms if info_t.split_type == 'train' else self.valid_tensor_tfms
         for tfm in tfms:
             img_t, info_t = tfm(img_t, info_t)
         return img_t, info_t
@@ -238,7 +228,6 @@ class ClassificationDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ClassificationLabelInfoList(self.infos)
-        self.to_tensor_tfm = None
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -261,7 +250,6 @@ class ObjDetectionDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionLabelInfoList(self.infos)
-        self.to_tensor_tfm = None
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -281,7 +269,6 @@ class ObjDetectionOrientedDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
-        self.to_tensor_tfm = None
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -301,7 +288,6 @@ class InstanceSegmDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = InstanceSegmLabelInfoList(self.infos)
-        self.to_tensor_tfm = None
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -321,7 +307,6 @@ class SemanticSegmDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = SemanticSegmLabelInfoList(self.infos)
-        self.to_tensor_tfm = None
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
