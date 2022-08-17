@@ -190,7 +190,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
 class BaseLabelInfoList(list):
     def labels(self):
-        return [l for info in self for l in self.labels()]
+        return [l for info in self for l in info.labels()]
 
     def labelset(self):
         return sorted(list(set(self.labels())))
@@ -212,22 +212,22 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
         super().__init__([ObjDetectionLabelInfo(info) for info in info_list])
 
     def nms(self, iou_threshold=0.5):
-        raise ObjDetectionLabelInfoList([info.nms(iou_threshold) for info in self])
+        return ObjDetectionLabelInfoList([info.nms(iou_threshold) for info in self])
 
     def tfm(self, func):
-        raise ObjDetectionLabelInfoList([info.tfm(func) for info in self])
+        return ObjDetectionLabelInfoList([info.tfm(func) for info in self])
 
     def filter(self, func):
-        raise ObjDetectionLabelInfoList([info.filter(func) for info in self])
+        return ObjDetectionLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
-        raise ObjDetectionLabelInfoList([info.crop(box_size) for info in self])
+        return ObjDetectionLabelInfoList([info.crop(box_size) for info in self])
 
     def offset(self, xy):
-        raise ObjDetectionLabelInfoList([info.offset(xy) for info in self])
+        return ObjDetectionLabelInfoList([info.offset(xy) for info in self])
 
     def scale(self, ratio):
-        raise ObjDetectionLabelInfoList([info.scale(ratio) for info in self])
+        return ObjDetectionLabelInfoList([info.scale(ratio) for info in self])
 
     def show_dist(self):
         raise NotImplementedError
@@ -238,22 +238,22 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
         super().__init__([ObjDetectionOrientedLabelInfo(info) for info in info_list])
 
     def nms(self, iou_threshold=0.5):
-        raise ObjDetectionOrientedLabelInfoList([info.nms(iou_threshold) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.nms(iou_threshold) for info in self])
 
     def tfm(self, func):
-        raise ObjDetectionOrientedLabelInfoList([info.tfm(func) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.tfm(func) for info in self])
 
     def filter(self, func):
-        raise ObjDetectionOrientedLabelInfoList([info.filter(func) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
-        raise ObjDetectionOrientedLabelInfoList([info.crop(box_size) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.crop(box_size) for info in self])
 
     def offset(self, xy):
-        raise ObjDetectionOrientedLabelInfoList([info.offset(xy) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.offset(xy) for info in self])
 
     def scale(self, ratio):
-        raise ObjDetectionOrientedLabelInfoList([info.scale(ratio) for info in self])
+        return ObjDetectionOrientedLabelInfoList([info.scale(ratio) for info in self])
 
     def show_dist(self):
         raise NotImplementedError
@@ -264,22 +264,22 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
         super().__init__([InstanceSegmLabelInfo(info) for info in info_list])
 
     def nms(self, iou_threshold=0.5):
-        raise InstanceSegmLabelInfoList([info.nms(iou_threshold) for info in self])
+        return InstanceSegmLabelInfoList([info.nms(iou_threshold) for info in self])
 
     def tfm(self, func):
-        raise InstanceSegmLabelInfoList([info.tfm(func) for info in self])
+        return InstanceSegmLabelInfoList([info.tfm(func) for info in self])
 
     def filter(self, func):
-        raise InstanceSegmLabelInfoList([info.filter(func) for info in self])
+        return InstanceSegmLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
-        raise InstanceSegmLabelInfoList([info.crop(box_size) for info in self])
+        return InstanceSegmLabelInfoList([info.crop(box_size) for info in self])
 
     def offset(self, xy):
-        raise InstanceSegmLabelInfoList([info.offset(xy) for info in self])
+        return InstanceSegmLabelInfoList([info.offset(xy) for info in self])
 
     def scale(self, ratio):
-        raise InstanceSegmLabelInfoList([info.scale(ratio) for info in self])
+        return InstanceSegmLabelInfoList([info.scale(ratio) for info in self])
 
     def show_dist(self):
         raise NotImplementedError
@@ -290,22 +290,22 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
         super().__init__([SemanticSegmLabelInfo(info) for info in info_list])
 
     def nms(self, iou_threshold=0.5):
-        raise SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])
+        return SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])
 
     def tfm(self, func):
-        raise SemanticSegmLabelInfoList([info.tfm(func) for info in self])
+        return SemanticSegmLabelInfoList([info.tfm(func) for info in self])
 
     def filter(self, func):
-        raise SemanticSegmLabelInfoList([info.filter(func) for info in self])
+        return SemanticSegmLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
-        raise SemanticSegmLabelInfoList([info.crop(box_size) for info in self])
+        return SemanticSegmLabelInfoList([info.crop(box_size) for info in self])
 
     def offset(self, xy):
-        raise SemanticSegmLabelInfoList([info.offset(xy) for info in self])
+        return SemanticSegmLabelInfoList([info.offset(xy) for info in self])
 
     def scale(self, ratio):
-        raise SemanticSegmLabelInfoList([info.scale(ratio) for info in self])
+        return SemanticSegmLabelInfoList([info.scale(ratio) for info in self])
 
     def show_dist(self):
         raise NotImplementedError

@@ -75,4 +75,6 @@ def test_classification_dataset_norm_case(imgs_dir):
     assert len(dataset) == 50
 
     dataset.info_from_folder()
-    assert dataset.infos[0]['label'] == 'pear'
+
+    labelset = dataset.labelset()
+    assert len(labelset) == 5

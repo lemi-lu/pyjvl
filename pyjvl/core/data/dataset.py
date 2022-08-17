@@ -61,8 +61,8 @@ class BaseDataset:
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
 
-    def random_split(self, train_pct=6, valid_pct=2, test_pct=2):
-        pass
+    def random_split(self, train_pct=0.6, valid_pct=0.2, test_pct='auto'):
+        assert train_pct + valid_pct <= 1.0
 
     def split_by_func(self, func):
         pass
@@ -91,7 +91,7 @@ class BaseDataset:
             img_path = img
             img = open_img(img_path, self.color_mode)
         img, info = self._do_numpy_tfms(img, info, idx, img_path)
-        img_t, info_t = self._to_sensor(img, info)
+        img_t, info_t = self._to_tensor(img, info)
         img_t, info_t = self._do_tensor_tfms(img_t, info_t)
         return img_t, info_t
 
@@ -228,7 +228,7 @@ class BaseDataset:
         return img_t, info_t
 
     def show(self, idxs=None):
-        pass
+        raise NotImplementedError
 
     def show_dist(self):
         self.infos.show_dist()
