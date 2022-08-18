@@ -206,6 +206,13 @@ class BaseDataset:
     def to_dltp(self, path):
         raise NotImplementedError
 
+    @classmethod
+    def from_fiftyone(cls, train_dataset, val_dataset, test_dataset):
+        raise NotImplementedError
+
+    def to_fiftyone(self):
+        raise NotImplementedError
+
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler=None,
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
         '''
@@ -302,7 +309,7 @@ class ClassificationDataset(BaseDataset):
         raise NotImplementedError
 
     def info_from_folder(self, k=-1):
-        return self.info_from_func(lambda img_path: {'label': img_path.parent.parts[k]})
+        return self.info_from_func(lambda img_path: {'labels': [img_path.parent.parts[k]]})
 
     @classmethod
     def from_dltp(cls, path):

@@ -13,10 +13,6 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList']
 
 
-def _label_idx(labelset, label):
-    return labelset.index(label) if label in labelset and label else -1
-
-
 class BaseLabelInfo(dict):
     def __init__(self, info=None):
         if info is not None:
@@ -25,9 +21,6 @@ class BaseLabelInfo(dict):
         self.split_type = 'train'
         self.image_size = (0, 0)
 
-    def labels(self):
-        raise NotImplementedError
-
     def to_tensor(self):
         raise NotImplementedError
 
@@ -35,11 +28,8 @@ class BaseLabelInfo(dict):
 class ClassificationLabelInfo(BaseLabelInfo):
     def __init__(self, info=None):
         super().__init__(info)
-        if 'label' not in self:
-            self['label'] = None
-
-    def labels(self):
-        return [self['label']]
+        if 'labels' not in self:
+            self['labels'] = []
 
     def to_tensor(self):
         info_t = deepcopy(self)
@@ -57,9 +47,6 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             self.labels = []
         if 'boxes' not in self:
             self.boxes = []
-
-    def labels(self):
-        return self['labels']
 
     def boxes(self):
         return self['boxes']
@@ -94,9 +81,6 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             self.labels = []
         if 'rot_boxes' not in self:
             self.rot_boxes = []
-
-    def labels(self):
-        return self['labels']
 
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError
@@ -134,9 +118,6 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             self.labels = []
         if 'polygons' not in self:
             self.polygons = []
-
-    def labels(self):
-        return self['labels']
 
     def boxes(self):
         raise NotImplementedError
@@ -178,9 +159,6 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         if 'regions' not in self:
             self.regions = None
 
-    def labels(self):
-        return self['labels']
-
     def mask(self):
         raise NotImplementedError
 
@@ -202,21 +180,61 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
 class BaseLabelInfoList(list):
     def labels(self):
-        return [l for info in self for l in info.labels()]
+        labels = []
+        for info in self:
+            if info['labels']:
+                labels += info['labels']
+            else:
+                labels += ['backgroud']
+        return labels
 
     def labelset(self):
         return sorted(list(set(self.labels())))
 
+    def get_dist(self):
+        labels = self.labels()
+        labelset = self.labelset()
+        dist_info = {label: labels.count(label) for label in labelset}
+        return dist_info
+
     def show_dist(self):
-        raise NotImplementedError
+        import plotly.express as px
+        label_names = []
+        split_types = []
+        image_sizes = []
+        for info in self:
+            labels = info['labels']
+            if not labels:
+                labels = ['backgroud']
+            label_names += labels
+            split_types += len(labels) * [info.split_type]
+            image_sizes += len(labels) * [info.image_size]
+
+        all_label_infos = list(zip(label_names, split_types, image_sizes))
+        label_set = set(label_names)
+        split_type_set = ('train', 'val', 'test')
+        image_size_set = set(image_sizes)
+        data = {
+            'Label Name': [],
+            'Label Count': [],
+            'Split Type': [],
+            'Image Size': []
+        }
+        for image_size in image_size_set:
+            for split_type in split_type_set:
+                for label in label_set:
+                    count = all_label_infos.count((label, split_type, image_size))
+                    data['Label Name'] += [label]
+                    data['Split Type'] += [split_type]
+                    data['Label Count'] += [count]
+                    data['Image Size'] += [image_size]
+        fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type', pattern_shape='Image Size')
+        fig.show()
 
 
 class ClassificationLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([ClassificationLabelInfo(info) for info in info_list])
-
-    def show_dist(self):
-        raise NotImplementedError
 
 
 class ObjDetectionLabelInfoList(BaseLabelInfoList):
@@ -241,9 +259,6 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
     def scale(self, ratio):
         return ObjDetectionLabelInfoList([info.scale(ratio) for info in self])
 
-    def show_dist(self):
-        raise NotImplementedError
-
 
 class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
@@ -266,9 +281,6 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
 
     def scale(self, ratio):
         return ObjDetectionOrientedLabelInfoList([info.scale(ratio) for info in self])
-
-    def show_dist(self):
-        raise NotImplementedError
 
 
 class InstanceSegmLabelInfoList(BaseLabelInfoList):
@@ -293,9 +305,6 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
     def scale(self, ratio):
         return InstanceSegmLabelInfoList([info.scale(ratio) for info in self])
 
-    def show_dist(self):
-        raise NotImplementedError
-
 
 class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
@@ -318,6 +327,3 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
 
     def scale(self, ratio):
         return SemanticSegmLabelInfoList([info.scale(ratio) for info in self])
-
-    def show_dist(self):
-        raise NotImplementedError

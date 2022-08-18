@@ -87,7 +87,7 @@ def test_classification_dataset_norm_case(imgs_dir):
     assert simple[0].shape == torch.Size((3, 300, 400))
 
     assert isinstance(simple[1], dict)
-    assert 'label' in simple[1]
+    assert 'labels' in simple[1]
 
     dm = data.to_data_module(bs=4, num_workers=0)
 
