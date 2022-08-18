@@ -135,13 +135,37 @@ class BaseDataset:
         return self.filter_by_func(lambda _, info: info.split_type == split_type)
 
     def find_idxs(self, func):
-        pass
+        ''' Find the image index by a custom function
 
-    def filter_by_idxs(self, idxs):
-        pass
+        in:
+            func (callable): return True for items that need to be retained.
+
+                eg: def filter_func(img_path, info):
+                        return info.split_type == 'val'
+        '''
+        idxs = [i for i, (img_path, info) in enumerate(zip(self.imgs, self.infos))
+                if func(img_path, info)]
+        return idxs
 
     def sorted(self, func=None, reverse=False):
-        pass
+        ''' Return a new dataset containing all items from the iterable in ascending order.
+            A custom function can be supplied to customize the sort order, and the
+            reverse flag can be set to request the result in descending order.
+
+            eg:
+            def func(img_path, info):
+                return osp.basename(img_path)
+        '''
+        def _sort_func(item):
+            if func:
+                return func(item[0], item[1])
+            return item[0].name
+
+        data = deepcopy(self)
+        imgs, infos = zip(*sorted(zip(self.imgs, self.infos), key=_sort_func, reverse=reverse))
+        data.imgs = imgs
+        data.infos = self.infos.__class__(infos)
+        return data
 
     @classmethod
     def from_folders(cls, folders, recurse=True, followlinks=True):
@@ -182,19 +206,20 @@ class BaseDataset:
     def to_dltp(self, path):
         raise NotImplementedError
 
-    def to_data_module(self, bs=8, num_workers=4, batch_sampler='balance',
+    def to_data_module(self, bs=8, num_workers=4, train_batch_sampler=None,
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
         '''
         convert to pytorch_lightning.LightningDataModule
         In:
             bs: batch_size
             num_workers: workers number
-            batch_sampler:
+            batch_sampler: one of [None, 'balance']
             train_batch_tfm:
             val_batch_tfm:
         '''
         from .data_module import DefaultDataModule
-        return DefaultDataModule(self, bs=bs, num_workers=num_workers, batch_sampler=batch_sampler,
+        return DefaultDataModule(self, bs=bs, num_workers=num_workers,
+                train_batch_sampler=train_batch_sampler,
                 train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
 
     def set_numpy_tfms(self, train_tfms, val_tfms):
