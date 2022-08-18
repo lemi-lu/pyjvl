@@ -3,8 +3,10 @@ Copyright (C) 2022 JABIL
 
 '''
 from pathlib import Path
+from copy import deepcopy
 from ..utilities import *
 from .label_info import *
+from torchvision.transforms.functional import to_tensor
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -51,16 +53,16 @@ class BaseDataset:
         self.color_mode = color_mode
 
         self.train_numpy_tfms = list()
-        self.valid_numpy_tfms = list()
+        self.val_numpy_tfms = list()
 
         self.train_tensor_tfms = list()
-        self.valid_tensor_tfms = list()
+        self.val_tensor_tfms = list()
 
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
 
-    def random_split(self, train_pct=0.6, valid_pct=0.2, test_pct='auto'):
-        assert train_pct + valid_pct <= 1.0
+    def random_split(self, train_pct=0.6, val_pct=0.2, test_pct='auto'):
+        assert train_pct + val_pct <= 1.0
 
     def split_by_func(self, func):
         pass
@@ -100,7 +102,37 @@ class BaseDataset:
         return self.infos.labelset()
 
     def filter_by_func(self, func):
-        pass
+        '''
+        Filter a subdataset by a custom function.
+        in:
+            func (callable): return True for items that need to be retained.
+
+                eg: def filter_func(img_path, info):
+                        return info.split_type == 'val'
+        '''
+        data = deepcopy(self)
+        def _warp_func(item):
+            return func(item[0], item[1])
+        try:
+            imgs, infos = zip(*filter(_warp_func, zip(data.imgs, data.infos)))
+            data.imgs = imgs
+            data.infos = self.infos.__class__(infos)
+        except ValueError:
+            print('The number of items after filter is 0!')
+            data.imgs.clear()
+            data.infos.clear()
+        return data
+
+    def filter_by_split_type(self, split_type):
+        '''
+        Filter a subdataset by split type
+
+        in:
+            split_type (str): one of ['train', 'val', 'test']
+        '''
+        assert split_type in ['train', 'val', 'test']
+
+        return self.filter_by_func(lambda _, info: info.split_type == split_type)
 
     def find_idxs(self, func):
         pass
@@ -151,31 +183,41 @@ class BaseDataset:
         raise NotImplementedError
 
     def to_data_module(self, bs=8, num_workers=4, batch_sampler='balance',
-                    train_batch_tfms=None, valid_batch_tfms=None):
+                       train_batch_tfm=None, val_batch_tfm=None, **kwargs):
         '''
+        convert to pytorch_lightning.LightningDataModule
+        In:
+            bs: batch_size
+            num_workers: workers number
+            batch_sampler:
+            train_batch_tfm:
+            val_batch_tfm:
         '''
+        from .data_module import DefaultDataModule
+        return DefaultDataModule(self, bs=bs, num_workers=num_workers, batch_sampler=batch_sampler,
+                train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
 
-    def set_numpy_tfms(self, train_tfms, valid_tfms):
+    def set_numpy_tfms(self, train_tfms, val_tfms):
         '''
         set tfms for numpy format
         '''
-        # TODO: tfms validity check
+        # TODO: tfms vality check
         self.train_numpy_tfms = train_tfms
-        self.valid_numpy_tfms = valid_tfms
+        self.val_numpy_tfms = val_tfms
 
     def get_numpy_tfms(self):
-        return (self.train_numpy_tfms, self.valid_numpy_tfms)
+        return (self.train_numpy_tfms, self.val_numpy_tfms)
 
-    def set_tensor_tfms(self, train_tfms, valid_tfms):
+    def set_tensor_tfms(self, train_tfms, val_tfms):
         '''
         set tfms for pytorch tensor format
         '''
-        # TODO: tfms validity check
+        # TODO: tfms vality check
         self.train_tensor_tfms = train_tfms
-        self.valid_tensor_tfms = valid_tfms
+        self.val_tensor_tfms = val_tfms
 
     def get_tensor_tfms(self):
-        return (self.train_tensor_tfms, self.valid_tensor_tfms)
+        return (self.train_tensor_tfms, self.val_tensor_tfms)
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -184,7 +226,7 @@ class BaseDataset:
         raise NotImplementedError
 
     def _do_numpy_tfms(self, img, info, idx, img_path):
-        tfms = self.train_numpy_tfms if info.split_type == 'train' else self.valid_numpy_tfms
+        tfms = self.train_numpy_tfms if info.split_type == 'train' else self.val_numpy_tfms
         for tfm in tfms:
             if hasattr(tfm, '__module__'):
                 if tfm.__module__.startswith('imgaug.'):
@@ -204,15 +246,14 @@ class BaseDataset:
         return img, info
 
     def _to_tensor(self, img, info):
-        from torchvision.transforms.functional import to_tensor
-
-        labelset = self.labelset()
+        ''' convert numpy format to torch.Tensor format
+        '''
         img_t = to_tensor(img)
-        info_t = info.to_tensor(labelset)
+        info_t = info.to_tensor()
         return img_t, info_t
 
     def _do_tensor_tfms(self, img_t, info_t):
-        tfms = self.train_tensor_tfms if info_t.split_type == 'train' else self.valid_tensor_tfms
+        tfms = self.train_tensor_tfms if info_t.split_type == 'train' else self.val_tensor_tfms
         for tfm in tfms:
             img_t, info_t = tfm(img_t, info_t)
         return img_t, info_t

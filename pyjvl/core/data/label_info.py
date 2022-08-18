@@ -28,7 +28,7 @@ class BaseLabelInfo(dict):
     def labels(self):
         raise NotImplementedError
 
-    def to_tensor(self, labelset):
+    def to_tensor(self):
         raise NotImplementedError
 
 
@@ -41,9 +41,8 @@ class ClassificationLabelInfo(BaseLabelInfo):
     def labels(self):
         return [self['label']]
 
-    def to_tensor(self, labelset):
+    def to_tensor(self):
         info_t = deepcopy(self)
-        info_t['label'] = _label_idx(labelset, self['label'])
         return info_t
 
 

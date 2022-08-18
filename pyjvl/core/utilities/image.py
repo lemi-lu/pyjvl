@@ -20,10 +20,10 @@ def open_img(path, mode=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # EXIF warning from TiffPlugin
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-        x = Image.open(path)
-        if mode and x.mode != mode:
-            x = x.convert(mode)
-    return np.asarray(x)
+        img = Image.open(path)
+        if mode and img.mode != mode:
+            img = img.convert(mode)
+    return np.asarray(img)
 
 
 def save_img(img, path, mode=None, img_quality=95):
@@ -33,5 +33,6 @@ def save_img(img, path, mode=None, img_quality=95):
         path: img_path
     '''
     from PIL import Image
-    os.makedirs(osp.dirname(path), exist_ok=True)
+    import os
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray(img, mode).save(path, quality=img_quality)

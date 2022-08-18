@@ -71,10 +71,27 @@ def test_classification_dataset_tensor_tfms(data_dir):
 
 
 def test_classification_dataset_norm_case(imgs_dir):
-    dataset = ClassificationDataset.from_folders(imgs_dir / 'fruit')
-    assert len(dataset) == 50
+    import torch
 
-    dataset.info_from_folder()
+    data = ClassificationDataset.from_folders(imgs_dir / 'fruit')
+    assert len(data) == 50
 
-    labelset = dataset.labelset()
+    data.info_from_folder()
+
+    labelset = data.labelset()
     assert len(labelset) == 5
+
+    simple = data[0]
+
+    assert isinstance(simple, tuple)
+    assert simple[0].shape == torch.Size((3, 300, 400))
+
+    assert isinstance(simple[1], dict)
+    assert 'label' in simple[1]
+
+    dm = data.to_data_module(bs=4, num_workers=0)
+
+    loader = dm.train_dataloader()
+
+    img_batch, info_batch = next(iter(loader))
+    assert img_batch.shape == torch.Size((4, 3, 300, 400))
