@@ -2,7 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
-__all__ = ['open_img', 'save_img']
+__all__ = ['open_img', 'save_img', 'get_img_shape']
 
 
 def open_img(path, mode=None):
@@ -36,3 +36,25 @@ def save_img(img, path, mode=None, img_quality=95):
     import os
     os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray(img, mode).save(path, quality=img_quality)
+
+
+def get_img_shape(img_path):
+    '''
+    in:
+        img_path (str or Path):
+    Out:
+        img_shape (tuple): (H, W) or (H, W, C)
+    '''
+    from PIL import Image
+    try:
+        img = Image.open(img_path)
+    except FileNotFoundError:
+        return (0, 0)
+
+    if img.mode == 'L':
+        img_shape = (img.height, img.width)
+    elif img.mode == 'RGB':
+        img_shape = (img.height, img.width, 3)
+    else:
+        img_shape = (img.height, img.width, img.mode)
+    return img_shape

@@ -20,6 +20,10 @@ class BaseLabelInfo(dict):
 
         self.split_type = 'train'
         self.image_size = (0, 0)
+        if hasattr(info, 'split_type'):
+            self.split_type = info.split_type
+        if hasattr(info, 'image_size'):
+            self.image_size = info.image_size
 
     def to_tensor(self):
         raise NotImplementedError
@@ -192,12 +196,23 @@ class BaseLabelInfoList(list):
         return sorted(list(set(self.labels())))
 
     def get_dist(self):
+        '''
+        Out:
+            dist_info (dict):
+                eg: {'cat': 200, 'dog': 300, 'pig': 500}
+        '''
         labels = self.labels()
         labelset = self.labelset()
         dist_info = {label: labels.count(label) for label in labelset}
         return dist_info
 
     def show_dist(self):
+        '''
+        X is Label Name,
+        Y is Label Count,
+        Color is Split Type,
+        pattern_shape is Image Size.
+        '''
         import plotly.express as px
         label_names = []
         split_types = []

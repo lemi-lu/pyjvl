@@ -6,11 +6,12 @@ __all__ = ['list_files', 'list_imgs', 'delete_invalid_imgs']
 
 
 def _list_files(p, f, extensions):
+    from pathlib import Path
     import os.path as osp
     if isinstance(extensions, str):
         extensions = [extensions]
     low_extensions = [e.lower() for e in extensions] if extensions is not None else None
-    res = [osp.join(p, o) for o in f if not o.startswith('.')
+    res = [Path(p) / Path(o) for o in f if not o.startswith('.')
            and (extensions is None or '.' + o.split(".")[-1].lower() in low_extensions)]
     return res
 

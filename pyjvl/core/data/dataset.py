@@ -42,6 +42,8 @@ class BaseDataset:
 
         if len(imgs) > 0 and isinstance(imgs[0], str):
             imgs = [Path(img) for img in imgs]
+        if isinstance(imgs, tuple):
+            imgs = list(imgs)
         self.imgs = imgs
 
         if infos is None:
@@ -57,6 +59,13 @@ class BaseDataset:
 
         self.train_tensor_tfms = list()
         self.val_tensor_tfms = list()
+
+    def update_infos_image_size(self):
+        for i, img in enumerate(self.imgs):
+            if hasattr(img, 'shape'):
+                self.infos[i].image_size = img.shape
+            else:
+                self.infos[i].image_size = get_img_shape(img)
 
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
@@ -115,7 +124,7 @@ class BaseDataset:
             return func(item[0], item[1])
         try:
             imgs, infos = zip(*filter(_warp_func, zip(data.imgs, data.infos)))
-            data.imgs = imgs
+            data.imgs = list(imgs)
             data.infos = self.infos.__class__(infos)
         except ValueError:
             print('The number of items after filter is 0!')
@@ -163,7 +172,7 @@ class BaseDataset:
 
         data = deepcopy(self)
         imgs, infos = zip(*sorted(zip(self.imgs, self.infos), key=_sort_func, reverse=reverse))
-        data.imgs = imgs
+        data.imgs = list(imgs)
         data.infos = self.infos.__class__(infos)
         return data
 
@@ -197,6 +206,7 @@ class BaseDataset:
         info_list_class = self.infos.__class__
         info_list = [func(img) for img in self.imgs]
         self.infos = info_list_class(info_list)
+        self.update_infos_image_size()
         return self
 
     @classmethod
@@ -213,7 +223,7 @@ class BaseDataset:
     def to_fiftyone(self):
         raise NotImplementedError
 
-    def to_data_module(self, bs=8, num_workers=4, train_batch_sampler=None,
+    def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
         '''
         convert to pytorch_lightning.LightningDataModule

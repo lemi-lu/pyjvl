@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import numpy as np
 from random import shuffle
 from torch.utils.data import BatchSampler
 
@@ -33,12 +34,41 @@ class BalanceBatchSampler(BatchSampler):
     def __init__(self, infos, bs):
         self.infos = infos
         self.bs = bs
-        self.labelset_sampler = UniformChoicer(self.infos.labelset())
+        self.labelset_sampler = UniformSampler(self.infos.labelset())
+        label_list = self.assgin_single_label(infos)
         self.by_category_sampler = {}
-        # TODO: 1. get label dist
-        # TODO: 2. get all idxs for the category with the least number
-        # TODO: 3. remove used idxs
-        # TODO: repeat 1 -> 2 -> 3, until there is no data
+        for label in self.infos.labelset():
+            idxs = [i for i, _label in enumerate(label_list) if _label == label]
+            sampler = UniformSampler(idxs)
+            self.by_category_sampler[label] = sampler
+
+    def assgin_single_label(self, infos):
+        '''
+        eg:
+            If an image contains more than one category,
+            it is automatically assigned to the category with
+            the least number on the entire dataset.
+             ___     ___     ___        ___     ___     ___
+            |A A|   |  A|   |  C|      |   |   |   |   |   |
+            |A  |   |  B|   |   |  ->  | A |   | B |   | C |
+            |___|   |___|   |___|      |___|   |___|   |___|
+
+        '''
+        dist_info = infos.get_dist()
+        label_list = []
+        for info in infos:
+            labels = info['labels']
+            if not labels:
+                labels = ['backgroud']
+            sinple_img_label_set = list(set(labels))
+            if len(sinple_img_label_set) == 1:
+                label_list.append(labels[0])
+            else:
+                min_idx = np.argmin([dist_info[label] for label in sinple_img_label_set])
+                label_list.append(sinple_img_label_set[min_idx])
+            for label in sinple_img_label_set:
+                dist_info[label] -= labels.count(label)
+        return label_list
 
     def __len__(self):
         return len(self.infos) // self.bs

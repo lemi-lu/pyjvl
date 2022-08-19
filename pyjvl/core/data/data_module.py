@@ -47,13 +47,19 @@ class DefaultDataModule(pl.LightningDataModule):
         self.train_batch_sampler = train_batch_sampler
 
     def train_dataloader(self):
-        return DataLoader(self.train_dataset,
-                          batch_size=self.bs,
-                          shuffle=True,
-                          batch_sampler = self.train_batch_sampler,
-                          num_workers = self.num_workers,
-                          collate_fn = self.train_collate_fn,
-                          drop_last = True, **self._kwargs)
+        if self.train_batch_sampler is None:
+            return DataLoader(self.train_dataset,
+                              batch_size=self.bs,
+                              shuffle=True,
+                              num_workers = self.num_workers,
+                              collate_fn = self.train_collate_fn,
+                              drop_last = True, **self._kwargs)
+        else:
+            return DataLoader(self.train_dataset,
+                              batch_sampler = self.train_batch_sampler,
+                              num_workers = self.num_workers,
+                              collate_fn = self.train_collate_fn,
+                              **self._kwargs)
 
     def val_dataloader(self):
         return DataLoader(self.val_dataset,
