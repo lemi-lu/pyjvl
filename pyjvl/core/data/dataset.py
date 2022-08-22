@@ -19,6 +19,7 @@ class BaseDataset:
     (classification, obj_detection, obj_detection_oriented,
     instance_segmentation, semantic_segmentation).
     '''
+
     def __init__(self, imgs, infos=None, color_mode=None):
         '''
         imgs: list of imgs
@@ -70,11 +71,23 @@ class BaseDataset:
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
 
-    def random_split(self, train_pct=0.6, val_pct=0.2, test_pct='auto'):
+    def random_split(self, train_pct=0.6, val_pct=0.2):
+        '''
+        The data set will be divided into three parts: train | val | test
+        train_pct and val_pct is proportion of training sets and val sets
+        test_pct is decided by train_pct and val_pct: test_pct = 1 - train_pct - val_pct
+        '''
         assert train_pct + val_pct <= 1.0
+        self.infos.random_split(train_pct=train_pct, val_pct=val_pct)
 
     def split_by_func(self, func):
-        pass
+        '''
+        divide training sets according to user-defined functions
+        ie: func(img, info):
+                return random.choice(['train', 'val', 'test'])
+        '''
+        for img, info in self.imgs, self.infos:
+            info.split_type = func(img, info)
 
     def update(self, other):
         pass
@@ -120,8 +133,10 @@ class BaseDataset:
                         return info.split_type == 'val'
         '''
         data = deepcopy(self)
+
         def _warp_func(item):
             return func(item[0], item[1])
+
         try:
             imgs, infos = zip(*filter(_warp_func, zip(data.imgs, data.infos)))
             data.imgs = list(imgs)
@@ -165,6 +180,7 @@ class BaseDataset:
             def func(img_path, info):
                 return osp.basename(img_path)
         '''
+
         def _sort_func(item):
             if func:
                 return func(item[0], item[1])
@@ -236,8 +252,8 @@ class BaseDataset:
         '''
         from .data_module import DefaultDataModule
         return DefaultDataModule(self, bs=bs, num_workers=num_workers,
-                train_batch_sampler=train_batch_sampler,
-                train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
+                                 train_batch_sampler=train_batch_sampler,
+                                 train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
 
     def set_numpy_tfms(self, train_tfms, val_tfms):
         '''
@@ -311,6 +327,39 @@ class ClassificationDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ClassificationLabelInfoList(self.infos)
+
+    @classmethod
+    def from_folders(cls, folders, label_level=-1, split_level=None, recurse=True, followlinks=True):
+        '''
+        in:
+            folders (path or list of path):
+                - '/path/of/img_dir'
+                - ['/path/of/img_dir1', '/path/of/img_dir2']
+
+            label_level (int) class name obtained by the label_level of the folder
+            split_level (int) split type obtained by the split_level of the folder: ['train, val, test']:
+            recurse (bool)
+            followlinks (bool)
+        '''
+        if isinstance(folders, (list, tuple)):
+            imgs = []
+            for path in folders:
+                imgs += list_imgs(path, recurse=recurse, followlinks=followlinks)
+        else:
+            imgs = list_imgs(folders, recurse=recurse, followlinks=followlinks)
+
+        infos = ClassificationLabelInfoList([])
+        for img in imgs:
+            labels = []
+            split_type = 'train'
+            if label_level is not None:
+                labels = [img.parent.parts[label_level]]
+            if split_level is not None:
+                split_type = img.parent.parts[split_level]
+            label_info = ClassificationLabelInfo({'labels': labels})
+            label_info.split_type = split_type
+            infos.append(label_info)
+        return cls(imgs, infos)
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError

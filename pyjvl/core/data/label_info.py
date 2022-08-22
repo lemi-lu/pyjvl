@@ -4,7 +4,8 @@ Copyright (C) 2022 JABIL
 '''
 from enum import Enum
 from copy import deepcopy
-
+import random
+import numpy as np
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'ObjDetectionLabelInfo', 'ObjDetectionLabelInfoList',
@@ -45,6 +46,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         labels: ['A', 'B', 'A', ...]
         boxes: [[l,t,r,b], [l,t,r,b], ...]
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -79,6 +81,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         labels: ['A', 'B', 'A', ...]
         rot_boxes: [[x,y,w,h,r], [x,y,w,h,r], ...]
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -116,6 +119,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         labels: ['A', 'B', 'A', ...]
         polygons: [[[x1,y1],[x2,y2], ...], ...[[x1,y1], [x2,y2], ...]]
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -156,6 +160,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         labels: ['A', 'B', ...]
         regions: [[[y,xs,xe], ...], ...]
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -205,6 +210,69 @@ class BaseLabelInfoList(list):
         labelset = self.labelset()
         dist_info = {label: labels.count(label) for label in labelset}
         return dist_info
+
+    def random_split(self, train_pct=0.6, val_pct=0.2):
+        '''
+        randomly traverse the current infos,
+        select the best allocation method for each sample according to the ratio with the target target
+        test_pct is decided by train_pct and val_pct
+        the sum of train_pct and val_pct Should be less than or equal to 1
+
+        train_pct (float or np.array([class1, class2, ...]))
+        val_pct (float or np.array([class1, class2, ...]))
+        '''
+
+        def get_distance(cur_dist, target_dist):
+            # get distribution distance difference
+            return np.sum(np.square(cur_dist - target_dist))
+
+        def move_cal(sample_array, next_state, cur_dist, target_dist):
+            # get new distribution and distance of next_state
+            next_dist = cur_dist.copy()
+            next_dist[:, next_state] += sample_array
+            next_distance = get_distance(next_dist, target_dist)
+            return next_dist, next_distance
+
+        class_dist = self.get_dist()
+        class_name_array = list(class_dist.keys())
+        class_num = len(class_dist)
+        split_dict = {0: 'train', 1: 'val', 2: 'test'}
+        sample_num = len(self)
+
+        # mat is categories and samples array
+        mat = np.zeros((class_num, sample_num))
+        for index, info in enumerate(self):
+            for label in info['labels']:
+                mat[class_name_array.index(label)][index] += 1
+        mat = mat / np.sum(mat, axis=1, keepdims=True)
+
+        # target_dist and cur_dist is categories and split array
+        split_array = [-1] * sample_num
+        target_dist = np.zeros((len(class_dist), 3))
+        cur_dist = np.zeros((len(class_dist), 3))
+        test_pct = 1 - train_pct - val_pct
+        target_dist[:, 0] = train_pct
+        target_dist[:, 1] = val_pct
+        target_dist[:, 2] = test_pct
+
+        # traverse the sample and select the distribution according to the distance
+        idx = list(range(len(self)))
+        random.shuffle(idx)
+        for index in idx:
+            sample_array = mat[:, index]
+            distance_array = []
+            dist_array = []
+            for next_state in range(3):
+                next_dist, next_distance = move_cal(sample_array, next_state, cur_dist, target_dist)
+                distance_array.append(next_distance)
+                dist_array.append(next_dist)
+            min_index = np.argmin(np.array(distance_array)).item()
+            cur_dist = dist_array[min_index]
+            split_array[index] = min_index
+
+        # override split
+        for index, item in enumerate(split_array):
+            self[index].split_type = split_dict[item]
 
     def show_dist(self):
         '''
