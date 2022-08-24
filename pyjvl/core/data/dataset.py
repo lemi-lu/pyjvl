@@ -60,6 +60,7 @@ class BaseDataset:
 
         self.train_tensor_tfms = list()
         self.val_tensor_tfms = list()
+        self.session = None
 
     def update_infos_image_size(self):
         for i, img in enumerate(self.imgs):
@@ -233,10 +234,10 @@ class BaseDataset:
         raise NotImplementedError
 
     @classmethod
-    def from_fiftyone(cls, train_dataset, val_dataset, test_dataset):
+    def from_fiftyone(cls, dataset):
         raise NotImplementedError
 
-    def to_fiftyone(self):
+    def to_fiftyone(self, name):
         raise NotImplementedError
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
@@ -316,8 +317,16 @@ class BaseDataset:
             img_t, info_t = tfm(img_t, info_t)
         return img_t, info_t
 
-    def show(self, idxs=None):
-        raise NotImplementedError
+    def show(self, port=5151):
+        import fiftyone as fo
+        import time
+        now_time = time.time()
+        name = 'temp_' + str(now_time)
+        for dataset in fo.list_datasets():
+            if dataset.startswith('temp') and now_time - float(dataset.split('_')[-1]) >= 3600 * 24:
+                fo.delete_dataset(dataset)
+        dataset = self.to_fiftyone(name)
+        self.session = fo.launch_app(dataset, port=port)
 
     def show_dist(self):
         self.infos.show_dist()
@@ -360,6 +369,35 @@ class ClassificationDataset(BaseDataset):
             label_info.split_type = split_type
             infos.append(label_info)
         return cls(imgs, infos)
+
+    def to_fiftyone(self, name='dataset', persistent=False, overwrite=True):
+        import fiftyone as fo
+        dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
+        for img_path, info in zip(self.imgs, self.infos):
+            sample = fo.Sample(filepath=img_path)
+            sample['tags'] = [info.split_type]
+            sample['ground_truth'] = fo.Classifications(
+                classifications=[fo.Classification(label=label, confidence=1) for label in info['labels']])
+            dataset.add_sample(sample)
+        return dataset
+
+    @classmethod
+    def from_fiftyone(cls, dataset):
+        imgs = []
+        infos = ClassificationLabelInfoList([])
+        for index, item in enumerate(dataset):
+            labels = []
+            for i in item.ground_truth.classifications:
+                labels.append(i.label)
+            info = ClassificationLabelInfo({'labels': labels})
+            for tag in item.tags:
+                if tag in ['train', 'val', 'test']:
+                    info.split_type = tag
+                    break
+            infos.append(info)
+            imgs.append(item.filepath)
+        dataset = cls(imgs, infos)
+        return dataset
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
