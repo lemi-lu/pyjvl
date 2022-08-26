@@ -158,7 +158,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
 class SemanticSegmLabelInfo(BaseLabelInfo):
     '''
         labels: ['A', 'B', ...]
-        regions: [[[y,xs,xe], ...], ...]
+        regions: [[[xs,xe,y], ...], ...]
     '''
 
     def __init__(self, info=None):

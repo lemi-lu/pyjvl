@@ -1,0 +1,131 @@
+'''
+Copyright (C) 2022 JABIL
+
+'''
+import numpy as np
+import cv2
+
+__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox']
+
+
+def _cnt_to_polygon(cnt):
+    from shapely import geometry
+    try:
+        poly = geometry.Polygon(cnt.reshape(-1, 2))
+    except ValueError:
+        return []
+
+    ignore_types = (geometry.LineString,
+                    geometry.MultiLineString,
+                    geometry.point.Point,
+                    geometry.MultiPoint,
+                    geometry.GeometryCollection)
+    if isinstance(poly, geometry.Polygon):
+        poly = geometry.MultiPolygon([poly])
+    elif isinstance(poly, geometry.MultiPolygon):
+        pass
+    elif isinstance(poly, ignore_types):
+        # polygons that become (one or more) lines/points after clipping
+        # are here ignored
+        poly = geometry.MultiPolygon([])
+    else:
+        raise Exception(
+            "Got an unexpected result of type %s from Shapely for "
+            "image (%d, %d) and polygon %s. This is an internal error. "
+            "Please report." % (type(poly))
+        )
+
+    max_area = 0
+    max_poly = None
+    for poly_inter_shapely in poly.geoms:
+        area = poly_inter_shapely.area
+        if area > max_area:
+            max_area = area
+            max_poly = poly_inter_shapely
+
+    return list(max_poly.exterior.coords)[::-1][:-1]
+
+
+def polygon_to_mask(poly):
+    '''
+    in:
+        poly (list): [[x1,y1], [x2,y2], ... ]
+    out:
+        mask (np.ndarray): H x W
+    '''
+    from PIL import Image, ImageDraw
+    poly = np.array(poly, dtype=np.float64).reshape(-1, 2)
+    _,_,r,b = polygon_to_bbox(poly)
+    mask = Image.new('L', (int(r+1), int(b+1)), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.polygon(poly.flatten().tolist(), outline=255, fill=255, width=1)
+    return np.array(mask)
+
+
+def mask_to_polygon(mask):
+    ''' Select the outer contour of the maximum connected area
+    in:
+        mask (np.ndarray): H x W
+    out:
+        poly (list): [[x1,y1], [x2,y2], ... ]
+    '''
+    mask = mask.astype(np.uint8)
+    ret = cv2.findContours(mask, cv2.RETR_TREE,cv2.CHAIN_APPROX_SIMPLE)
+    contours = ret[0] if len(ret) != 3 else ret[1]
+    if not contours:
+        return []
+    areas = np.array([cv2.contourArea(cnt) for cnt in contours])
+    cnt = contours[areas.argmax()]
+    poly = _cnt_to_polygon(cnt)
+    return poly
+
+
+def mask_to_rle(mask):
+    '''
+    in:
+        mask (np.ndarray): H x W
+    out:
+        rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    '''
+    row_sum = mask.sum(axis=1)
+    rle = []
+    cols = mask.shape[1]
+    for row, _sum in enumerate(row_sum):
+        if _sum != 0:
+            row_data = mask[row]
+            starts = np.r_[0, np.flatnonzero(row_data[1:] != row_data[:-1]) + 1]
+            lengths = np.diff(np.r_[starts, cols])
+            values = row_data[starts]
+            for xs, length, value in zip(starts, lengths, values):
+                if value != 0:
+                    rle.append([xs, xs + length - 1, row])
+    return rle
+
+
+def rle_to_mask(rle):
+    '''
+    in:
+        rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    out:
+        mask (np.ndarray): H x W
+    '''
+    rle = np.array(rle, dtype=np.uint32).reshape(-1, 3)
+    width = int(max(rle[:, 1])) + 1
+    height = int(max(rle[:, 2])) + 1
+    mask = np.zeros((height, width), dtype=np.uint8)
+    for xs, xe, y in rle:
+        mask[y, xs:xe+1] = 255
+    return mask
+
+def polygon_to_bbox(poly):
+    '''
+    in:
+        poly (list): [[x1,y1], [x2,y2], .... ]
+    out:
+        bbox (list): [l, t, r, b]
+    '''
+    poly = np.array(poly).reshape(-1, 2)
+    x = poly[:, 0]
+    y = poly[:, 1]
+    l, r, t, b = min(x), max(x), min(y), max(y)
+    return [l,t,r,b]
