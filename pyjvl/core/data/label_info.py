@@ -244,6 +244,8 @@ class BaseLabelInfoList(list):
         for index, info in enumerate(self):
             for label in info['labels']:
                 mat[class_name_array.index(label)][index] += 1
+            if len(info['labels']) == 0:
+                mat[class_name_array.index('backgroud')][index] += 1
         mat = mat / np.sum(mat, axis=1, keepdims=True)
 
         # target_dist and cur_dist is categories and split array

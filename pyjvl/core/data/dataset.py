@@ -370,7 +370,7 @@ class ClassificationDataset(BaseDataset):
             infos.append(label_info)
         return cls(imgs, infos)
 
-    def to_fiftyone(self, name='dataset', persistent=False, overwrite=True):
+    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         import fiftyone as fo
         dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
         for img_path, info in zip(self.imgs, self.infos):
@@ -426,6 +426,46 @@ class ObjDetectionDataset(BaseDataset):
 
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
+
+    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
+        import fiftyone as fo
+        dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
+        for img_path, info in zip(self.imgs, self.infos):
+            img_shape = get_img_shape(img_path)
+            sample = fo.Sample(filepath=img_path)
+            sample['tags'] = [info.split_type]
+            sample['ground_truth'] = fo.Detections(
+                detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box), img_shape=img_shape)) for
+                            label, box in zip(info['labels'], info['boxes'])])
+            dataset.add_sample(sample)
+        return dataset
+
+    @classmethod
+    def from_fiftyone(cls, dataset):
+        imgs = []
+        infos = ObjDetectionLabelInfoList([])
+        for index, item in enumerate(dataset):
+            img_path = item.filepath
+            img_shape = get_img_shape(img_path)
+            imgs.append(img_path)
+            labels = []
+            boxes = []
+            for detection in item['ground_truth'].detections:
+                label = detection.label
+                box = detection.bounding_box
+                box = scale_to_real(box, img_shape)
+                box = ltwh_to_ltrb(box)
+                labels.append(label)
+                boxes.append(box)
+            info = ObjDetectionLabelInfo({'labels': labels, 'boxes': boxes})
+            info.image_size = (img_shape[0], img_shape[1])
+            for tag in item.tags:
+                if tag in ['train', 'val', 'test']:
+                    info.split_type = tag
+                    break
+            infos.append(info)
+        dataset = cls(imgs, infos)
+        return dataset
 
     @classmethod
     def from_dltp(cls, path):
