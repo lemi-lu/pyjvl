@@ -32,6 +32,9 @@ class BaseLabelInfo(dict):
 
 
 class ClassificationLabelInfo(BaseLabelInfo):
+    """
+    labels: ['A']
+    """
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:

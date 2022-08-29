@@ -9,12 +9,15 @@ def test_semanticsegm_dataset_from_dltp(dltp_dir):
 
     assert isinstance(dataset.infos, list)
     assert len(dataset.infos) == 30
+    for info in dataset.infos:
+        print(len(info['labels']), len(info['masks']))
+        print(info['labels'], len(info['masks']))
 
 
-def test_semanticsegm_dataset_to_dltp(data_dir):
+def test_semanticsegm_dataset_to_dltp(data_dir, tmp_path):
     dataset = SemanticSegmDataset.from_dltp(data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
 
     SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=data_dir / 'Example_SemanticSegm_Pills_gen.dltp',
+        path=tmp_path / 'Example_SemanticSegm_Pills_gen.dltp',
         parent_dltp_path=data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
 
