@@ -97,6 +97,13 @@ def obj_from_region_blob(blob):
             mask = polygon_to_mask(xy_arr)
             rle_arr = mask_to_rle(mask)
             return {'mask': rle_arr}
+        # objdetection_oriented
+        elif seg_type == b'RECT2':
+            xywhr, _ = _read_nums(blob, np.float64, 5)
+            xywhr = xywhr.tolist()
+            xywhr[-1] = -np.rad2deg(xywhr[-1])
+            return {'rot_box': xywhr}
+
     raise NotImplementedError
 
 

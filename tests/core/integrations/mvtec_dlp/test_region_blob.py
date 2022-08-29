@@ -17,6 +17,14 @@ def test_from_objdetection_oriented_region_blob(data_dir):
     assert np.isclose(obj['rot_box'], [254.571, 120.126, 191.118, 31.404, -13.6556]).all()
 
 
+def test_from_objdetection_oriented2_region_blob(data_dir):
+    fpath = data_dir / 'misc' / 'mvtec_dltp_region_blob' / 'objdetection_oriented2.bin'
+    blob = open(fpath, 'rb').read()
+    obj = obj_from_region_blob(blob)
+    assert 'rot_box' in obj
+    assert np.isclose(obj['rot_box'], [88.908, 197.105, 252.533, 32.3825, -131.131]).all()
+
+
 def test_from_instance_segm_undef_poly_region_blob(data_dir):
     fpath = data_dir / 'misc' / 'mvtec_dltp_region_blob' / 'instance_segm_undef_poly.bin'
     blob = open(fpath, 'rb').read()
