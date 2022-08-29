@@ -47,15 +47,92 @@ def _img_tensor_to_img(img_t):
     return img
 
 
+def _draw_classification_label_info_on_figure(fig, info, labelset):
+    text = info['labels']
+    x = [0] * len(text)
+    y = [(i+1)*18 for i in range(len(text))]
+    color = [_pick_color(labelset.index(l)) for l in text]
+    data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
+    fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
+             color='color', text_alpha=0.7, text_font_style='bold')
+
+
+def _draw_objdetection_label_info_on_figure(fig, info, labelset):
+    text = info['labels']
+    color = [_pick_color(labelset.index(l)) for l in text]
+    tx, ty, x, y, w, h = [], [], [], [], [], []
+    for box in info['boxes']:
+        _l,_t,_r,_b = box.cpu().numpy()
+        tx.append(_l)
+        ty.append(_t)
+        x.append((_l+_r)/2)
+        y.append((_t+_b)/2)
+        w.append(_r-_l)
+        h.append(_b-_t)
+    data = ColumnDataSource(dict(tx=tx, ty=ty, x=x, y=y, w=w, h=h, color=color, text=text))
+    fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
+             color='color', text_alpha=0.7, text_font_style='bold')
+    fig.rect(x='x', y='y', width='w', height='h', source=data, line_color='color',
+             line_width=2, line_alpha=1.0, fill_alpha=0.05)
+
+
+def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset):
+    text = info['labels']
+    color = [_pick_color(labelset.index(l)) for l in text]
+    tx, ty, x, y, w, h, r, tr = [], [], [], [], [], [], [], []
+    for rot_box in info['rot_boxes']:
+        _x, _y, _w, _h, _r = rot_box.cpu().numpy()
+        x.append(_x)
+        y.append(_y)
+        w.append(_w)
+        h.append(_h)
+        r.append(_r)
+        tr.append(_r - 90.0)
+        tx.append(_x)
+        ty.append(_y)
+    data = ColumnDataSource(dict(tx=tx, ty=ty, tr=tr, x=x, y=y, w=w, h=h, r=r, color=color, text=text))
+    fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
+             color='color', text_alpha=0.7, text_font_style='bold')
+    fig.rect(x='x', y='y', width='w', height='h', angle='r', source=data, line_color='color',
+             angle_units='deg', line_width=2, line_alpha=1.0, fill_alpha=0.05)
+    fig.triangle(x='x', y='y', size=10, angle='tr', source=data, line_color='color', line_width=2,
+          angle_units='deg', line_alpha=1.0, fill_alpha=0.0)
+
+
+def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
+    text = info['labels']
+    color = [_pick_color(labelset.index(l)) for l in text]
+    tx, ty, x, y = [], [], [], []
+    for poly in info['polygons']:
+        poly = np.array(poly)
+        x.append(poly[:, 0])
+        y.append(poly[:, 1])
+        tx.append(poly[:, 0].mean())
+        ty.append(poly[:, 1].mean())
+    data = ColumnDataSource(dict(tx=tx, ty=ty, x=x, y=y, color=color, text=text))
+    fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
+             color='color', text_alpha=0.7, text_font_style='bold')
+    fig.patches(xs='x', ys='y', source=data, line_color='color',
+                line_width=2, line_alpha=1.0, fill_alpha=0.05)
+
+
+def _draw_semanticseg_label_info_on_figure(fig, info, labelset):
+    text = info['labels']
+    color = [_pick_color(labelset.index(l)) for l in text]
+    #TODO
+
+
 def _draw_label_info_on_figure(fig, info, labelset):
     if isinstance(info, ClassificationLabelInfo):
-        text = info['labels']
-        x = [0] * len(text)
-        y = [(i+1)*18 for i in range(len(text))]
-        color = [_pick_color(labelset.index(l)) for l in text]
-        data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
-        fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
-                 color='color', text_alpha=0.7, text_font_style='bold')
+        _draw_classification_label_info_on_figure(fig, info, labelset)
+    elif isinstance(info, ObjDetectionLabelInfo):
+        _draw_objdetection_label_info_on_figure(fig, info, labelset)
+    elif isinstance(info, ObjDetectionOrientedLabelInfo):
+        _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset)
+    elif isinstance(info, InstanceSegmLabelInfo):
+        _draw_instanceseg_label_info_on_figure(fig, info, labelset)
+    elif isinstance(info, SemanticSegmLabelInfo):
+        _draw_semanticseg_label_info_on_figure(fig, info, labelset)
 
 
 class DatasetVis:

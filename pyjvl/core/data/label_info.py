@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import torch
 from enum import Enum
 from copy import deepcopy
 import random
@@ -57,6 +58,14 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
     def boxes(self):
         return self['boxes']
 
+    def to_tensor(self):
+        info_t = deepcopy(self)
+        if len(info_t['labels']) > 0:
+            info_t['boxes'] = torch.as_tensor(info_t['boxes'], dtype=torch.float32)
+        else:
+            info_t['boxes'] = torch.zeros((0, 4), dtype=torch.float32)
+        return info_t
+
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError
 
@@ -98,6 +107,14 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     def rot_boxes(self):
         return self['rot_boxes']
 
+    def to_tensor(self):
+        info_t = deepcopy(self)
+        if len(info_t['labels']) > 0:
+            info_t['rot_boxes'] = torch.as_tensor(info_t['rot_boxes'], dtype=torch.float32)
+        else:
+            info_t['rot_boxes'] = torch.zeros((0, 5), dtype=torch.float32)
+        return info_t
+
     def tfm(self, func):
         raise NotImplementedError
 
@@ -135,6 +152,10 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
 
     def polygons(self):
         return self['polygons']
+
+    def to_tensor(self):
+        info_t = deepcopy(self)
+        return info_t
 
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError

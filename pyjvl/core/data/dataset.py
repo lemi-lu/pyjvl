@@ -2,7 +2,6 @@
 Copyright (C) 2022 JABIL
 
 '''
-import torch
 from pathlib import Path
 from copy import deepcopy
 from torchvision.transforms.functional import to_tensor
@@ -453,7 +452,7 @@ class ClassificationDataset(BaseDataset):
 
 
 class ObjDetectionDataset(BaseDataset):
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionLabelInfoList(self.infos)
 
