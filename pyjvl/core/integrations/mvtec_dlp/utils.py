@@ -1,0 +1,1186 @@
+"""
+Copyright (C) 2022 JABIL
+
+"""
+import sqlite3
+import os
+
+
+def get_color():
+    from random import randint as ri
+    color: int
+    color1 = ri(16, 255)
+    color2 = ri(16, 255)
+    color3 = ri(16, 255)
+    color1 = hex(color1)
+    color2 = hex(color2)
+    color3 = hex(color3)
+    ans = "#" + color1[2:] + color2[2:] + color3[2:]
+    return ans
+
+
+class SqliteDltpParsing:
+    def __init__(self, database_filename):
+        """
+        this class focus on parsing the specific sqlite database dltp, includes basic parsing function
+
+        param database_filename: the database filename needing to read and parse
+        """
+        self.database_filename = database_filename
+        self.conn = sqlite3.connect(self.database_filename)
+        print('opened database successfully')
+        # create cursor
+        self.cursor = self.conn.cursor()
+
+    def print_all_tables_name(self):
+        """
+            function： Query the names of all tables under this database
+        :return:
+        """
+        sql = 'SELECT name FROM sqlite_master where type="table";'
+        tables_name_list = self.cursor.execute(sql).fetchall()
+        print('========= all tables name as following: =============')
+        for index, table_name in enumerate(tables_name_list):
+            print(index+1, table_name[0])
+        print('=====================================================')
+
+    def parse_table_func(self, table_name):
+        content_sql = 'SELECT * FROM %s' % table_name
+        table_content = self.cursor.execute(content_sql).fetchall()
+        # if you want to look up the header structure of a table, please use the following command
+        header_sql = 'PRAGMA table_info(%s)' % table_name
+        table_info = self.cursor.execute(header_sql).fetchall()
+        return table_info, table_content
+
+    def parse_project(self):
+        # print('+++++++++++++  parse project  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='project')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        #  convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['name'].append(values[1])  # TEXT
+            storage_info['description'].append(values[2])  # TEXT
+            storage_info['method'].append(values[3])  # INTEGER
+            storage_info['file_path'].append(values[4])  # TEXT
+            storage_info['image_base_path'].append(values[5])  # TEXT
+            storage_info['export_path'].append(values[6])  # TEXT
+            storage_info['creation_time'].append(values[7])  # INTEGER
+            storage_info['modification_time'].append(values[8])  # INTEGER
+            storage_info['program_version'].append(values[9])  # TEXT
+            storage_info['extra_data'].append(values[10].hex())  # BLOB
+
+        return storage_info
+
+    def parse_labels(self):
+        # print('+++++++++++++  parse labels  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='labels')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        #  convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['image_id'].append(values[1])  # INTEGER
+            storage_info['labelclass_id'].append(values[2])  # INTEGER
+            storage_info['regiontype'].append(values[3])  # INTEGER
+            storage_info['region'].append(values[4])    # BLOB   decode('utf-8', 'ignore'))
+            storage_info['ordinal_index'].append(values[5])  # INTEGER
+
+        return storage_info
+
+    def parse_labelclasses(self):
+        # print('+++++++++++++  parse labelclasses +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='labelclasses')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['project_id'].append(values[1])  # INTEGER
+            storage_info['name'].append(values[2])  # TEXT
+            storage_info['color'].append(values[3])  # TEXT
+            storage_info['shortcut'].append(values[4])  # TEXT
+            storage_info['halcon_id'].append(values[5])  # INTEGER
+
+        return storage_info
+
+    def parse_images(self):
+        # print('+++++++++++++  parse images  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='images')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['project_id'].append(values[1])  # INTEGER
+            storage_info['url'].append(values[2])  # TEXT
+            if values[3] is not None:
+                storage_info['extra_data'].append(values[3].hex())  # BLOB
+            else:
+                storage_info['extra_data'].append(values[3])  # BLOB
+
+        return storage_info
+
+    def parse_label_custom_data(self):
+        # print('+++++++++++++  parse label custom data  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='label_custom_data')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['label_id'].append(values[1])  # INTEGER
+            storage_info['key'].append(values[2])  # TEXT
+            storage_info['value'].append(values[3].hex())  # BLOB
+
+        return storage_info
+
+    def parse_label_class_custom_data(self):
+        # print('+++++++++++++  parse label class custom data  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='label_class_custom_data')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['labelclass_id'].append(values[1])  # INTEGER
+            storage_info['key'].append(values[2])  # TEXT
+            storage_info['value'].append(values[3])  # BLOB
+
+        return storage_info
+
+    def parse_image_splits_mapping(self):
+        # print('+++++++++++++  parse image splits mapping +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='image_splits_mapping')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            # print(values[1], values[2])
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['split_id'].append(values[0])  # INTEGER
+            storage_info['image_id'].append(values[1])  # INTEGER
+            storage_info['project_id'].append(values[2])  # INTEGER
+            storage_info['type'].append(values[3])  # INTEGER
+
+        return storage_info
+
+    def parse_image_splits(self):
+        # print('+++++++++++++  parse image splits  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='image_splits')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            # print(values[1], values[2])
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['project_id'].append(values[1])  # INTEGER
+            storage_info['name'].append(values[2])  # TEXT
+            storage_info['comment'].append(values[3])  # TEXT
+            storage_info['seed_rand'].append(values[4])  # INTEGER
+            storage_info['train_percentage'].append(values[5])  # DOUBLE
+            storage_info['validation_percentage'].append(values[6])  # DOUBLE
+            storage_info['is_generated'].append(values[7])  # BOOL
+        return storage_info
+
+    def parse_image_labels(self):
+        # print('+++++++++++++  parse image labels  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='image_labels')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            # print(values[1], values[2])
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['image_id'].append(values[1])  # INTEGER
+            storage_info['labelclass_id'].append(values[2])  # INTEGER
+
+        return storage_info
+
+    def parse_image_filters(self):
+        # print('+++++++++++++  parse image filters  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='image_filters')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['project_id'].append(values[1])  # INTEGER
+            storage_info['name'].append(values[2])  # TEXT
+            storage_info['expression'].append(values[3].hex())  # BLOB
+
+        return storage_info
+
+    def parse_image_custom_data(self):
+        # print('+++++++++++++  parse image custom data  +++++++++++')
+        table_info, table_content = self.parse_table_func(table_name='image_custom_data')
+        # print the table header and store each header in the dictionary
+        storage_info = {}
+        for values in table_info:
+            storage_info[values[1]] = []
+        # Convert the table content information and store it by title
+        for values in table_content:
+            storage_info['id'].append(values[0])  # INTEGER
+            storage_info['image_id'].append(values[1])  # INTEGER
+            storage_info['key'].append(values[2])  # TEXT
+            storage_info['value'].append(values[3].hex())  # BLOB
+
+        return storage_info
+
+    def obj_from_dltp(self):
+        parse_dltp = SqliteDltpParsing(self.database_filename)
+        db_data = {}
+        images = parse_dltp.parse_images()
+        labelclasses = parse_dltp.parse_labelclasses()
+        image_labels = parse_dltp.parse_image_labels()
+
+        project = parse_dltp.parse_project()
+        image_filters = parse_dltp.parse_image_filters()
+        label_custom_data = parse_dltp.parse_label_custom_data()
+        label_class_custom_data = parse_dltp.parse_label_class_custom_data()
+        labels = parse_dltp.parse_labels()
+        image_custom_data = parse_dltp.parse_image_custom_data()
+        image_splits = parse_dltp.parse_image_splits()
+        image_splits_mapping = parse_dltp.parse_image_splits_mapping()
+        db_data['images'] = images
+        db_data['labelclasses'] = labelclasses
+        db_data['project'] = project
+        db_data['image_filters'] = image_filters
+        db_data['label_custom_data'] = label_custom_data
+        db_data['label_class_custom_data'] = label_class_custom_data
+        db_data['labels'] = labels
+        db_data['image_custom_data'] = image_custom_data
+        db_data['image_splits'] = image_splits
+        db_data['image_splits_mapping'] = image_splits_mapping
+        db_data['image_labels'] = image_labels
+
+        return db_data
+
+    @staticmethod
+    def parse_cls_obj(db_data):
+        imgs = [os.path.join(db_data['project']['image_base_path'][0], img_path) for img_path in
+                db_data['images']['url']]
+        labelclasses_name = db_data['labelclasses']['name']
+        labelclass_id = db_data['image_labels']['labelclass_id']
+        all_labels = [labelclasses_name[i - 1] for i in labelclass_id]
+        all_imgs_id = db_data['images']['id']
+        image_splits_mapping = db_data['image_splits_mapping']['type']
+
+        infos = []
+        for idx in range(len(all_imgs_id)):
+            single_img_info = {}
+            single_img_info['labels'] = all_labels[idx]
+            if len(db_data['image_splits_mapping']['type']) > 0:
+                single_img_info['splits_type'] = image_splits_mapping[idx]
+            infos.append(single_img_info)
+
+        return imgs, infos
+
+    @staticmethod
+    def parse_det_obj(db_data, rotate=False):
+        from ..mvtec_dlp.region_blob import obj_from_region_blob
+
+        imgs = [os.path.join(db_data['project']['image_base_path'][0], img_path) for img_path in
+                db_data['images']['url']]
+        labelclasses_name = db_data['labelclasses']['name']
+        labelclss_id = db_data['labels']['labelclass_id']
+        imgs_id_list = db_data['images']['id']
+        all_labels = [labelclasses_name[i - 1] for i in labelclss_id]
+        all_bboxes = db_data['labels']['region']
+        labels_img_id_list = db_data['labels']['image_id']
+        image_splits_mapping = db_data['image_splits_mapping']['type']
+
+        tmp_imgs_infos = {}
+        for key in imgs_id_list:
+            tmp_imgs_infos[key] = {}
+            tmp_imgs_infos[key]['labels'] = []
+            if not rotate:
+                tmp_imgs_infos[key]['bboxes'] = []
+            else:
+                tmp_imgs_infos[key]['rot_bboxes'] = []
+            tmp_imgs_infos[key]['image_splits_type'] = []
+
+        for idx, img_id in enumerate(labels_img_id_list):
+            # determine if the picture has a label
+            if img_id in imgs_id_list:
+                tmp_imgs_infos[img_id]['labels'].append(all_labels[idx])
+                if not rotate:
+                    # convert region bytes to float
+                    convert_label = obj_from_region_blob(all_bboxes[idx])
+                    tmp_imgs_infos[img_id]['bboxes'].append(convert_label['box'])
+                else:
+                    # FIXME   error in here
+                    convert_label = obj_from_region_blob(all_bboxes[idx])
+                    tmp_imgs_infos[img_id]['rot_bboxes'].append(convert_label['rot_box'])
+                    # tmp_imgs_infos[img_id]['rot_bboxes'].append(all_bboxes[idx])
+
+                if len(db_data['image_splits_mapping']['type']) > 0:
+                    tmp_imgs_infos[img_id]['image_splits_type'].append(image_splits_mapping[idx])
+            else:
+                tmp_imgs_infos[img_id]['labels'].append('')
+                if not rotate:
+                    tmp_imgs_infos[img_id]['mask'].append('')
+                else:
+                    tmp_imgs_infos[img_id]['poly'].append('')
+
+        infos = []
+        for key, value in tmp_imgs_infos.items():
+            single_img_info = {}
+            single_img_info['labels'] = tmp_imgs_infos[key]['labels']
+            if not rotate:
+                single_img_info['bboxes'] = tmp_imgs_infos[key]['bboxes']
+            else:
+                single_img_info['rot_bboxes'] = tmp_imgs_infos[key]['rot_bboxes']
+            if len(db_data['image_splits_mapping']['type']) > 0:
+                single_img_info['splits_type'] = tmp_imgs_infos[key]['image_splits_type']
+            infos.append(single_img_info)
+
+        return imgs, infos
+
+    @staticmethod
+    def parse_seg_obj(db_data, polygen=True):
+        from ..mvtec_dlp.region_blob import obj_from_region_blob
+
+        imgs = [os.path.join(db_data['project']['image_base_path'][0], img_path) for img_path in
+                db_data['images']['url']]
+        imgs_id_list = db_data['images']['id']
+        labelclasses_name = db_data['labelclasses']['name']
+        labels_labelclsss_id = db_data['labels']['labelclass_id']
+        all_labels = [labelclasses_name[i - 1] for i in labels_labelclsss_id]
+        all_region = db_data['labels']['region']
+        labels_img_id_list = db_data['labels']['image_id']
+        image_splits_mapping = db_data['image_splits_mapping']['type']
+
+        tmp_imgs_infos = {}
+        for key in imgs_id_list:
+            tmp_imgs_infos[key] = {}
+            tmp_imgs_infos[key]['labels'] = []
+            if not polygen:
+                tmp_imgs_infos[key]['mask'] = []
+            else:
+                tmp_imgs_infos[key]['poly'] = []
+            tmp_imgs_infos[key]['image_splits_type'] = []
+
+        for idx, img_id in enumerate(labels_img_id_list):
+            # Determine if the picture has a label
+            if img_id in imgs_id_list:
+                tmp_imgs_infos[img_id]['labels'].append(all_labels[idx])
+                if not polygen:
+                    # convert region bytes to float
+                    convert_label = obj_from_region_blob(all_region[idx])
+                    # tmp_imgs_infos[img_id]['mask'].append(all_region[label_idx])
+                    tmp_imgs_infos[img_id]['mask'].append(convert_label)
+                else:
+                    # convert region bytes to float
+                    convert_label = obj_from_region_blob(all_region[idx])
+                    # tmp_imgs_infos[img_id]['poly'].append(all_region[label_idx])
+                    tmp_imgs_infos[img_id]['poly'].append(convert_label)
+
+                if len(db_data['image_splits_mapping']['type']) > 0:
+                    tmp_imgs_infos[img_id]['image_splits_type'].append(image_splits_mapping[label_idx])
+            else:
+                tmp_imgs_infos[img_id]['labels'].append('')
+                if not polygen:
+                    tmp_imgs_infos[img_id]['mask'].append('')
+                else:
+                    tmp_imgs_infos[img_id]['poly'].append('')
+
+        infos = []
+        for key, value in tmp_imgs_infos.items():
+            single_img_info = {}
+            single_img_info['labels'] = tmp_imgs_infos[key]['labels']
+            if not polygen:
+                single_img_info['mask'] = tmp_imgs_infos[key]['mask']
+            else:
+                single_img_info['poly'] = tmp_imgs_infos[key]['poly']
+
+            if len(db_data['image_splits_mapping']['type']) > 0:
+                single_img_info['splits_type'] = tmp_imgs_infos[key]['image_splits_type']
+            infos.append(single_img_info)
+
+        return imgs, infos
+
+    def to_dataset(self):
+        #  做判断，如果是检测，分割，分类，分别执行对应的文件
+        db_data = self.obj_from_dltp()
+        method = db_data['project']['method'][0]
+
+        if 'CLASSIFICATION' == method:
+            return self.parse_cls_obj(db_data)
+
+        if 'OBJECT_DETECTION' == method:
+            return self.parse_det_obj(db_data, rotate=False)
+
+        if 'OBJECT_DETECTION_RECT2' == method:
+            return self.parse_det_obj(db_data, rotate=True)
+
+        if 'SEMANTIC_SEGMENTATION' == method:
+            return self.parse_seg_obj(db_data, polygen=False)
+
+        if 'INSTANCE_SEGMENTATION_RECT1' == method:
+            return self.parse_seg_obj(db_data, polygen=True)
+
+
+class SqliteDltpGenerator:
+    def __init__(self, database_filename, imgs=None, infos=None):
+        self.database_filename = database_filename
+        self.conn = sqlite3.connect(database=self.database_filename)
+        self.cursor = self.conn.cursor()
+        print('connect database successful')
+        self.imgs = imgs
+        self.infos = infos
+
+    def createtable_image_custom_data(self):
+        create_sql = """
+            CREATE TABLE image_custom_data (
+                id       INTEGER NOT NULL
+                                 PRIMARY KEY,
+                image_id INTEGER NOT NULL
+                                 REFERENCES images (id),
+                [key]    TEXT,
+                value    BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create image_custom_data table successful')
+
+    def createtable_image_filters(self):
+        create_sql = """
+            CREATE TABLE image_filters (
+                id         INTEGER NOT NULL
+                                   PRIMARY KEY,
+                project_id INTEGER NOT NULL
+                                   REFERENCES project,
+                name       TEXT,
+                expression BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create images_filters table successful')
+
+    def createtable_image_labels(self):
+        create_sql = """
+            CREATE TABLE image_labels (
+                id            INTEGER NOT NULL
+                                      PRIMARY KEY,
+                image_id      INTEGER NOT NULL
+                                      REFERENCES images (id),
+                labelclass_id INTEGER NOT NULL
+                                      REFERENCES labelclasses
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create image_labels table successful')
+
+    def createtable_image_splits(self):
+        create_sql = """
+            CREATE TABLE image_splits (
+                id                    INTEGER NOT NULL
+                                              PRIMARY KEY,
+                project_id            INTEGER NOT NULL
+                                              REFERENCES project,
+                name                  TEXT,
+                comment               TEXT,
+                seed_rand             INTEGER,
+                train_percentage      DOUBLE,
+                validation_percentage DOUBLE,
+                is_generated          BOOL
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create image_splits table successful')
+
+    def createtable_image_splits_mapping(self):
+        create_sql = """
+            CREATE TABLE image_splits_mapping (
+                split_id   INTEGER NOT NULL
+                                   REFERENCES image_splits (id),
+                image_id   INTEGER NOT NULL
+                                   REFERENCES images (id),
+                project_id INTEGER NOT NULL
+                                   REFERENCES project,
+                type       INTEGER
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create image_splits_mappings table successful')
+
+    def createtable_images(self):
+        create_sql = """
+            CREATE TABLE images (
+                id         INTEGER NOT NULL
+                                   PRIMARY KEY,
+                project_id INTEGER NOT NULL
+                                   REFERENCES project,
+                url        TEXT,
+                extra_data BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create images table successful')
+
+    def createtable_label_class_custom_data(self):
+        create_sql = """
+            CREATE TABLE label_class_custom_data (
+                id            INTEGER NOT NULL
+                                      PRIMARY KEY,
+                labelclass_id INTEGER NOT NULL
+                                      REFERENCES labelclasses (id),
+                [key]         TEXT,
+                value         BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create label_class_custom_data table successful')
+
+    def createtable_label_custom_data(self):
+        create_sql = """
+            CREATE TABLE label_custom_data (
+                id       INTEGER NOT NULL
+                                 PRIMARY KEY,
+                label_id INTEGER NOT NULL
+                                 REFERENCES labels (id),
+                [key]    TEXT,
+                value    BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create label_custom_data table successful')
+
+    def createtable_labelclasses(self):
+        create_sql = """
+            CREATE TABLE labelclasses (
+                id         INTEGER NOT NULL
+                                   PRIMARY KEY,
+                project_id INTEGER NOT NULL
+                                   REFERENCES project,
+                name       TEXT,
+                color      TEXT,
+                shortcut   TEXT,
+                halcon_id  INTEGER DEFAULT -1
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create labelclasses table successful')
+
+    def createtable_labels(self):
+        create_sql = """
+            CREATE TABLE labels (
+                id            INTEGER NOT NULL
+                                      PRIMARY KEY,
+                image_id      INTEGER NOT NULL
+                                      REFERENCES images (id),
+                labelclass_id INTEGER NOT NULL
+                                      REFERENCES labelclasses,
+                regiontype    INTEGER NOT NULL,
+                region        BLOB,
+                ordinal_index INTEGER DEFAULT -1
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create labels table successful')
+
+    def createtable_project(self):
+        create_sql = """
+            CREATE TABLE project (
+                id                INTEGER NOT NULL
+                                          PRIMARY KEY,
+                name              TEXT,
+                description       TEXT,
+                method            INTEGER NOT NULL,
+                file_path         TEXT,
+                image_base_path   TEXT,
+                export_path       TEXT,
+                creation_time     INTEGER NOT NULL,
+                modification_time INTEGER NOT NULL,
+                program_version   TEXT,
+                extra_data        BLOB
+            );
+        """
+        self.cursor.execute(create_sql)
+        self.conn.commit()
+        print('create project table successful')
+
+    def close_database(self):
+        self.cursor.close()
+        self.conn.close()
+
+    def inserttable_project(self, pid, name, description, method, file_path, image_base_path,
+                            export_path, creation_time, modification_time, program_version, extra_data):
+        insert_sql = """
+            insert into project(id, name, description, method, file_path, image_base_path,
+                                export_path, creation_time, modification_time, program_version, extra_data)
+            VALUES('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s')
+        """ % (pid, name, description, method, file_path, image_base_path, export_path, creation_time,
+               modification_time, program_version, extra_data)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table project data successful')
+
+    def inserttable_images(self, pid, url, project_id=1, extra_data=''):
+        insert_sql = """
+            insert into images(id, project_id, url, extra_data)
+            VALUES('%s', '%s', '%s', '%s')
+        """ % (pid, project_id, url, extra_data)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table images data successful')
+
+    def inserttable_labelclasses(self, pid, name, color, project_id=1, shortcut='', halcon_id=-1):
+        insert_sql = """
+            insert into labelclasses(id, project_id, name, color, shortcut, halcon_id)
+            VALUES('%s', '%s', '%s', '%s', '%s', '%s')
+        """ % (pid, project_id, name, color, shortcut, halcon_id)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table labelclasses data successful')
+
+    def inserttable_image_labels(self, image_id, labelclass_id):
+        insert_sql = """
+            insert into image_labels(image_id, labelclass_id)
+            VALUES('%s', '%s')
+        """ % (image_id, labelclass_id)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table image_labels data successful')
+
+    def inserttable_labels(self, image_id, labelclass_id, region, regiontype=1, ordinal_index=-1):
+
+        insert_sql = """
+            insert into labels(image_id, labelclass_id, regiontype, region, ordinal_index)
+            VALUES(?, ?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (image_id, labelclass_id, regiontype, region, ordinal_index))
+        self.conn.commit()
+        # print('insert table labels data successful')
+
+    def inserttable_image_splits(self, pid, name, comment, seed_rand,  train_percentage, validation_percentage,
+                                 is_generated, project_id=1):
+        insert_sql = """
+            insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
+            VALUES("%s", "%s", "%s", "%s", "%s", "%s", "%s", "%s")
+        """ % (pid, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table image_splits data successful')
+
+    def inserttable_image_splits_mapping(self, image_id, mapping_type, split_id=1, project_id=-1):
+        insert_sql = """
+            insert into image_splits_mapping(split_id, image_id, project_id, type)
+            VALUES("%s", "%s", "%s", "%s")
+        """ % (split_id, image_id, project_id, mapping_type)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table labels data successful')
+
+    def inserttable_label_custom_data(self, pid, label_id, key, value):
+        insert_sql = """
+            insert into label_custom_data(id, label_id, key, value)
+            VALUES("%s", "%s", "%s", "%s")
+        """ % (pid, label_id, key, value)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table label custom data data successful')
+
+    def inserttable_label_class_custom_data(self, pid, labelclass_id, key, value):
+        insert_sql = """
+            insert into label_custom_data(id, labelclass_id, key, value)
+            VALUES("%s", "%s", "%s", "%s")
+        """ % (pid, labelclass_id, key, value)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table label class custom data data successful')
+
+    def inserttable_image_filters(self, pid, project_id, name, expression):
+        insert_sql = """
+            insert into image_filters(id, project_id, name, expression)
+            VALUES("%s", "%s", "%s", "%s")
+        """ % (pid, project_id, name, expression)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table image filters data successful')
+
+    def inserttable_image_custom_data(self, pid, image_id, key, value):
+        insert_sql = """
+            insert into image_filters(id, image_id, key, value)
+            VALUES("%s", "%s", "%s", "%s")
+        """ % (pid, image_id, key, value)
+        self.cursor.execute(insert_sql)
+        self.conn.commit()
+        # print('insert table image custom data data successful')
+
+    def batch_create_dltp_tables(self):
+        self.createtable_image_custom_data()
+        self.createtable_image_filters()
+        self.createtable_image_labels()
+        self.createtable_image_splits()
+        self.createtable_image_splits_mapping()
+        self.createtable_images()
+        self.createtable_label_class_custom_data()
+        self.createtable_label_custom_data()
+        self.createtable_labelclasses()
+        self.createtable_labels()
+        self.createtable_project()
+
+    def batch_inserttable_images(self, images_pid, images_url):
+        # for table images
+        # table header format: id project_id(default=1) url extra_data(default='')
+        for idx in range(len(images_url)):
+            pid, url = images_pid[idx], images_url[idx]
+            self.inserttable_images(pid, url)
+
+    def batch_inserttable_image_labelss(self, images_pid, image_labels_labelclas_id):
+        # for table image_labels
+        # table header format: id image_id  labelclass_id
+        for idx in range(len(image_labels_labelclas_id)):
+            image_id, labelclass_id = images_pid[idx], image_labels_labelclas_id[idx]
+            self.inserttable_image_labels(image_id, labelclass_id)
+
+    def batch_inserttable_image_custom_data(self, parse_parent_dltp):
+        # for table image custom data
+        # table header format: id, image_id, key, value
+        image_custom_data_data = parse_parent_dltp.parse_image_custom_data()
+        if len(image_custom_data_data['id']) > 0:
+            for idx in range(len(image_custom_data_data['id'])):
+                image_custom_data_id = image_custom_data_data['id'][idx]
+                image_custom_data_image_id = image_custom_data_data['image_id'][idx]
+                image_custom_data_key = image_custom_data_data['key'][idx]
+                image_custom_data_value = image_custom_data_data['value'][idx]
+                self.inserttable_image_custom_data(image_custom_data_id, image_custom_data_image_id, image_custom_data_key,
+                                                   image_custom_data_value)
+
+    def batch_inserttable_image_filters(self, parse_parent_dltp):
+        # for table image filters
+        # table header format: id, project_id, name, expression
+        image_filters_data = parse_parent_dltp.parse_image_filters()
+        if len(image_filters_data['id']) > 0:
+            for idx in range(len(image_filters_data['id'])):
+                image_filters_id = image_filters_data['id'][idx]
+                image_filters_project_id = image_filters_data['project_id'][idx]
+                image_filters_name = image_filters_data['name'][idx]
+                image_filters_expression = image_filters_data['expression'][idx]
+                self.inserttable_image_filters(image_filters_id, image_filters_project_id, image_filters_name,
+                                               image_filters_expression)
+
+    def batch_inserttable_label_class_custom_data(self, parse_parent_dltp):
+        # for table label class custom data
+        # table header format: id, labelclass_id, key, value
+        label_class_custom_data_data = parse_parent_dltp.parse_label_class_custom_data()
+        if len(label_class_custom_data_data['id']) > 0:
+            for idx in range(len(label_class_custom_data_data['id'])):
+                label_class_custom_data_id = label_class_custom_data_data['id'][idx]
+                label_class_custom_data_label_id = label_class_custom_data_data['labelclass_id'][idx]
+                label_class_custom_data_key = label_class_custom_data_data['key'][idx]
+                label_class_custom_data_value = label_class_custom_data_data['value'][idx]
+                self.inserttable_label_custom_data(label_class_custom_data_id, label_class_custom_data_label_id,
+                                                   label_class_custom_data_key, label_class_custom_data_value)
+
+    def batch_inserttable_label_custom_data(self, parse_parent_dltp):
+        # for table label custom data
+        # table header format: id, label_id, key, value
+        label_custom_data_data = parse_parent_dltp.parse_label_custom_data()
+        if len(label_custom_data_data['id']) > 0:
+            for idx in range(len(label_custom_data_data['id'])):
+                label_custom_data_id = label_custom_data_data['id'][idx]
+                label_custom_data_label_id = label_custom_data_data['label_id'][idx]
+                label_custom_data_key = label_custom_data_data['key'][idx]
+                label_custom_data_value = label_custom_data_data['value'][idx]
+                self.inserttable_label_custom_data(label_custom_data_id, label_custom_data_label_id,
+                                                   label_custom_data_key, label_custom_data_value)
+
+    def batch_inserttable_project(self, parse_parent_dltp):
+        # for table project
+        # # table header format:
+        project_data = parse_parent_dltp.parse_project()
+        if len(project_data['id']) > 0:
+            for idx in range(len(project_data['id'])):
+                project_id = project_data['id'][idx]
+                project_name = project_data['name'][idx]
+                project_description = project_data['description'][idx]
+                project_method = project_data['method'][idx]
+                project_file_path = project_data['file_path'][idx]
+                project_image_base_path = project_data['image_base_path'][idx]
+                project_export_path = project_data['export_path'][idx]
+                project_creation_time = project_data['creation_time'][idx]
+                project_modification_time = project_data['modification_time'][idx]
+                project_program_version = project_data['program_version'][idx]
+                project_extra_data = project_data['extra_data'][idx]
+                self.inserttable_project(project_id, project_name, project_description, project_method,
+                                         project_file_path, project_image_base_path, project_export_path,
+                                         project_creation_time, project_modification_time, project_program_version,
+                                         project_extra_data)
+
+    def batch_inserttable_image_splits_mapping_type(self, parse_parent_dltp, images_pid, image_splits_mapping_type):
+        # for table image splits mapping type
+        # table header format: split_id image_id project_id type
+        if len(image_splits_mapping_type) > 0:
+            for idx in range(len(image_splits_mapping_type)):
+                mapping_type = image_splits_mapping_type[idx]
+                image_id = images_pid[idx]
+                self.inserttable_image_splits_mapping(image_id, mapping_type)
+        else:
+            image_splits_mapping_data = parse_parent_dltp.parse_image_splits_mapping()
+            if len(image_splits_mapping_data['image_id']) > 0:
+                for idx in range(len(image_splits_mapping_data['image_id'])):
+                    image_splits_mapping_split_id = image_splits_mapping_data['split_id'][idx]
+                    image_splits_mapping_image_id = image_splits_mapping_data['image_id'][idx]
+                    image_splits_mapping_project_id = image_splits_mapping_data['project_id'][idx]
+                    image_splits_mapping_type = image_splits_mapping_data['type'][idx]
+                    self.inserttable_image_splits_mapping(image_splits_mapping_image_id, image_splits_mapping_type,
+                                                          image_splits_mapping_split_id, image_splits_mapping_project_id)
+
+    def batch_inserttable_image_splits(self, parse_parent_dltp):
+        # for table image splits
+        # table header format: pid, project_id, name, comment, seed_rand,  train_percentage, validation_percentage,is_generated
+        image_splits_data = parse_parent_dltp.parse_image_splits()
+        image_splits_id_list = image_splits_data['id']
+        if len(image_splits_id_list) > 0:
+            for idx in range(len(image_splits_id_list)):
+                image_splits_pid = image_splits_data['id'][idx]
+                image_splits_name = image_splits_data['name'][idx]
+                image_splits_comment = image_splits_data['comment'][idx]
+                image_splits_seed_rand = image_splits_data['seed_rand'][idx]
+                image_splits_train_percentage = image_splits_data['train_percentage'][idx]
+                image_splits_validation_percentage = image_splits_data['validation_percentage'][idx]
+                image_splits_is_generated = image_splits_data['is_generated'][idx]
+                self.inserttable_image_splits(image_splits_pid, image_splits_name, image_splits_comment,
+                                              image_splits_seed_rand, image_splits_train_percentage,
+                                              image_splits_validation_percentage, image_splits_is_generated)
+
+    def batch_inserttable_labelclasses(self, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color):
+        # for table labelclasses
+        # table header format： id project_id(default=1), name, color shortcut(default=''), halcon_id(default=-1)
+        for idx in range(len(final_labelclasses_id)):
+            pid = final_labelclasses_id[idx]
+            color = final_labelclasses_color[idx]
+            name = final_labelclasses_name[idx]
+            self.inserttable_labelclasses(pid, name, color)
+
+    def batch_inserttable_labelss(self, images_pid, labels_labelclass_id, labels_region):
+        # for table labels
+        # table header format: id image_id  labelclass_id, regiontype reion ordinal_index
+        for idx in range(len(images_pid)):
+            image_id, labelclass_id, region = images_pid[idx], labels_labelclass_id[idx], labels_region[idx]
+            self.inserttable_labels(image_id, labelclass_id, region)
+
+    @staticmethod
+    def parse_cls_parent_dltp(parse_parent_dltp, imgs, infos):
+        project_data = parse_parent_dltp.parse_project()
+        image_base_path = project_data['image_base_path'][0]
+        images_pid = [idx + 1 for idx in range(len(imgs))]
+        images_url = [os.path.relpath(img_path.relative_to(image_base_path)) for img_path in imgs]
+
+        parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
+        parent_labelclasses_id = parent_labelclasses_data['id']
+        parent_labelclasses_name = parent_labelclasses_data['name']
+        parent_labelclasses_color = parent_labelclasses_data['color']
+        # Check whether a label is added
+        all_labelclasses_name = parent_labelclasses_name
+        for info in infos:
+            for label in info['labels']:
+                if label not in all_labelclasses_name:
+                    all_labelclasses_name.append(label)
+        if len(all_labelclasses_name) > len(parent_labelclasses_name):
+            final_labelclasses_name = all_labelclasses_name
+            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_color = parent_labelclasses_color
+            # Add the rest of the color
+            need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
+            for _ in range(need_num):
+                tmp_color = get_color()
+                if tmp_color not in parent_labelclasses_color:
+                    final_labelclasses_color.append(tmp_color)
+        else:
+            final_labelclasses_name = parent_labelclasses_name
+            final_labelclasses_id = parent_labelclasses_id
+            final_labelclasses_color = parent_labelclasses_color
+
+        imageid_labelclassesid_map = {}
+        for idx in range(len(final_labelclasses_id)):
+            imageid_labelclassesid_map[final_labelclasses_name[idx]] = final_labelclasses_id[idx]
+
+        image_splits_mapping_type = []
+        image_labels_labelclas_id = []
+        for info in infos:
+            image_labels_labelclas_id.append(imageid_labelclassesid_map[info['labels']])
+            if 'splits_type' in info.keys():
+                image_splits_mapping_type.append(info['splits_type'])
+
+        return images_pid, images_url, image_labels_labelclas_id, image_splits_mapping_type, final_labelclasses_id, \
+            final_labelclasses_name, final_labelclasses_color
+
+    def save_cls_res(self, save_dltp_path, parse_parent_dltp):
+        gen = SqliteDltpGenerator(save_dltp_path)
+        # get classification essential information
+        cls_res = gen.parse_cls_parent_dltp(parse_parent_dltp, self.imgs, self.infos)
+        images_pid, images_url, image_labels_labelclas_id, image_splits_mapping_type, final_labelclasses_id, \
+            final_labelclasses_name, final_labelclasses_color = cls_res
+
+        # batch create eleven specific table
+        gen.batch_create_dltp_tables()
+        # for table images
+        gen.batch_inserttable_images(images_pid, images_url)
+        # for table image_labels
+        gen.batch_inserttable_image_labelss(images_pid, image_labels_labelclas_id)
+        # for table labelclasses
+        gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
+        # for table image splits mapping
+        gen.batch_inserttable_image_splits_mapping_type(parse_parent_dltp, images_pid, image_splits_mapping_type)
+        # for table image splits
+        gen.batch_inserttable_image_splits(parse_parent_dltp)
+        # for table project
+        gen.batch_inserttable_project(parse_parent_dltp)
+        # for table label custom data
+        gen.batch_inserttable_label_custom_data(parse_parent_dltp)
+        # for table label class custom data
+        gen.batch_inserttable_label_class_custom_data(parse_parent_dltp)
+        # for table image filters
+        gen.batch_inserttable_image_filters(parse_parent_dltp)
+        # for table image custom data
+        gen.batch_inserttable_image_custom_data(parse_parent_dltp)
+
+        gen.close_database()
+
+    @staticmethod
+    def parse_det_parent_dltp(parse_parent_dltp, imgs, infos, rotate=True):
+        from ..mvtec_dlp.region_blob import obj_to_region_blob
+
+        project_data = parse_parent_dltp.parse_project()
+        image_base_path = project_data['image_base_path'][0]
+        images_pid = [idx + 1 for idx in range(len(imgs))]
+        images_url = [os.path.relpath(img_path.relative_to(image_base_path)) for img_path in imgs]
+
+        parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
+        parent_labelclasses_id = parent_labelclasses_data['id']
+        parent_labelclasses_name = parent_labelclasses_data['name']
+        parent_labelclasses_color = parent_labelclasses_data['color']
+        # Check whether a label is added
+        all_labelclasses_name = parent_labelclasses_name
+        for info in infos:
+            for label in info['labels']:
+                if label not in all_labelclasses_name:
+                    all_labelclasses_name.append(label)
+
+        if len(all_labelclasses_name) > len(parent_labelclasses_name):
+            final_labelclasses_name = all_labelclasses_name
+            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_color = parent_labelclasses_color
+            # Add the rest of the color
+            need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
+            for _ in range(need_num):
+                tmp_color = get_color()
+                if tmp_color not in parent_labelclasses_color:
+                    final_labelclasses_color.append(tmp_color)
+        else:
+            final_labelclasses_name = parent_labelclasses_name
+            final_labelclasses_id = parent_labelclasses_id
+            final_labelclasses_color = parent_labelclasses_color
+
+        imageid_labelclassesid_map = {}
+        for idx in range(len(final_labelclasses_id)):
+            imageid_labelclassesid_map[final_labelclasses_name[idx]] = final_labelclasses_id[idx]
+
+        image_splits_mapping_type = []
+        labels_labelclass_id = []
+        labels_region = []
+        labels_img_id = []
+        for pid_idx, info in enumerate(infos):
+            for idx, label in enumerate(info['labels']):
+                if label != '':
+                    labels_img_id.append(images_pid[pid_idx])
+                    labels_labelclass_id.append(imageid_labelclassesid_map[label])
+            if not rotate:
+                for region in info['bboxes']:
+                    if region != '':
+                        obj_region = {}
+                        obj_region['box'] = region
+                        blob_region = obj_to_region_blob(obj_region)
+                        labels_region.append(blob_region)
+            else:
+                for region in info['rot_bboxes']:
+                    if region != '':
+                        obj_region = {}
+                        obj_region['rot_box'] = region
+                        blob_region = obj_to_region_blob(obj_region)
+                        labels_region.append(blob_region)
+            if 'splits_type' in info.keys():
+                for stype in info['splits_type']:
+                    image_splits_mapping_type.append(stype)
+
+        return images_pid, images_url, labels_img_id, labels_labelclass_id, labels_region, image_splits_mapping_type, \
+            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color
+
+    def save_det_res(self, save_dltp_path, parse_parent_dltp, rotate=True):
+        gen = SqliteDltpGenerator(save_dltp_path)
+        # get detection essential information
+        det_res = gen.parse_det_parent_dltp(parse_parent_dltp, self.imgs, self.infos, rotate=rotate)
+        images_pid, images_url, labels_img_id, labels_labelclas_id, labels_region, image_splits_mapping_type, \
+            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color = det_res
+
+        # batch create eleven specific table
+        gen.batch_create_dltp_tables()
+        # for table images
+        gen.batch_inserttable_images(images_pid, images_url)
+        # for table labels
+        gen.batch_inserttable_labelss(labels_img_id, labels_labelclas_id, labels_region)
+        # for table labelclasses
+        gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
+        # for table image splits mapping
+        gen.batch_inserttable_image_splits_mapping_type(parse_parent_dltp, images_pid, image_splits_mapping_type)
+        # for table image splits
+        gen.batch_inserttable_image_splits(parse_parent_dltp)
+        # for table project
+        gen.batch_inserttable_project(parse_parent_dltp)
+        # for table label custom data
+        gen.batch_inserttable_label_custom_data(parse_parent_dltp)
+        # for table label class custom data
+        gen.batch_inserttable_label_class_custom_data(parse_parent_dltp)
+        # for table image filters
+        gen.batch_inserttable_image_filters(parse_parent_dltp)
+        # for table image custom data
+        gen.batch_inserttable_image_custom_data(parse_parent_dltp)
+
+        gen.close_database()
+
+    @staticmethod
+    def parse_seg_parent_dltp(parse_parent_dltp, imgs, infos, polygen=False):
+        from ..mvtec_dlp.region_blob import obj_to_region_blob
+        project_data = parse_parent_dltp.parse_project()
+        image_base_path = project_data['image_base_path'][0]
+        images_pid = [idx + 1 for idx in range(len(imgs))]
+        images_url = [os.path.relpath(img_path.relative_to(image_base_path)) for img_path in imgs]
+
+        parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
+        parent_labelclasses_id = parent_labelclasses_data['id']
+        parent_labelclasses_name = parent_labelclasses_data['name']
+        parent_labelclasses_color = parent_labelclasses_data['color']
+        # Check whether a label is added
+        all_labelclasses_name = parent_labelclasses_name
+        for info in infos:
+            for label in info['labels']:
+                if label not in all_labelclasses_name:
+                    all_labelclasses_name.append(label)
+
+        if len(all_labelclasses_name) > len(parent_labelclasses_name):
+            final_labelclasses_name = all_labelclasses_name
+            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_color = parent_labelclasses_color
+            # Add the rest of the color
+            need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
+            for _ in range(need_num):
+                tmp_color = get_color()
+                if tmp_color not in parent_labelclasses_color:
+                    final_labelclasses_color.append(tmp_color)
+        else:
+            final_labelclasses_name = parent_labelclasses_name
+            final_labelclasses_id = parent_labelclasses_id
+            final_labelclasses_color = parent_labelclasses_color
+
+        imageid_labelclassesid_map = {}
+        for idx in range(len(final_labelclasses_id)):
+            imageid_labelclassesid_map[final_labelclasses_name[idx]] = final_labelclasses_id[idx]
+
+        image_splits_mapping_type = []
+        labels_labelclass_id = []
+        labels_region = []
+        labels_img_id = []
+        for pid_idx, info in enumerate(infos):
+            for idx, label in enumerate(info['labels']):
+                if label != '':
+                    labels_img_id.append(images_pid[pid_idx])
+                    labels_labelclass_id.append(imageid_labelclassesid_map[label])
+            if not polygen:
+                for region in info['mask']:
+                    if region != '':
+                        blob_region = obj_to_region_blob(region)
+                        labels_region.append(blob_region)
+            else:
+                for region in info['poly']:
+                    if region != '':
+                        blob_region = obj_to_region_blob(region)
+                        labels_region.append(blob_region)
+            if 'splits_type' in info.keys():
+                for stype in info['splits_type']:
+                    image_splits_mapping_type.append(stype)
+
+        return images_pid, images_url, labels_img_id, labels_labelclass_id, labels_region, image_splits_mapping_type, \
+            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color
+
+    def save_seg_res(self, save_dltp_path, parse_parent_dltp, polygen=False):
+        gen = SqliteDltpGenerator(save_dltp_path)
+        # get segmentation essential information
+        seg_res = gen.parse_seg_parent_dltp(parse_parent_dltp, self.imgs, self.infos, polygen=polygen)
+        images_pid, images_url, labels_img_id, labels_labelclas_id, labels_region, image_splits_mapping_type, \
+            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color = seg_res
+
+        # batch create eleven specific table
+        gen.batch_create_dltp_tables()
+        # for table images
+        gen.batch_inserttable_images(images_pid, images_url)
+        # for table labels
+        gen.batch_inserttable_labelss(labels_img_id, labels_labelclas_id, labels_region)
+        # for table labelclasses
+        gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
+        # for table image splits mapping
+        gen.batch_inserttable_image_splits_mapping_type(parse_parent_dltp, images_pid, image_splits_mapping_type)
+        # for table image splits
+        gen.batch_inserttable_image_splits(parse_parent_dltp)
+        # for table project
+        gen.batch_inserttable_project(parse_parent_dltp)
+        # for table label custom data
+        gen.batch_inserttable_label_custom_data(parse_parent_dltp)
+        # for table label class custom data
+        gen.batch_inserttable_label_class_custom_data(parse_parent_dltp)
+        # for table image filters
+        gen.batch_inserttable_image_filters(parse_parent_dltp)
+        # for table image custom data
+        gen.batch_inserttable_image_custom_data(parse_parent_dltp)
+
+        gen.close_database()
+
+    def save(self, save_dltp_path):
+        # get parse dltp sqlite function
+        parse_parent_dltp = SqliteDltpParsing(self.database_filename)
+        # get generate dltp sqlite function
+        label_type = self.infos[0].keys()
+
+        if 'bboxes' in label_type:
+            self.save_det_res(save_dltp_path, parse_parent_dltp, rotate=False)
+        elif 'rot_bboxes' in label_type:
+            self.save_det_res(save_dltp_path, parse_parent_dltp, rotate=True)
+        elif 'mask' in label_type:
+            self.save_seg_res(save_dltp_path, parse_parent_dltp, polygen=False)
+        elif 'poly' in label_type:
+            self.save_seg_res(save_dltp_path, parse_parent_dltp, polygen=True)
+        else:
+            self.save_cls_res(save_dltp_path, parse_parent_dltp)

@@ -1,3 +1,5 @@
+import os.path
+
 import pytest
 from pathlib import Path
 from pyjvl import *
@@ -54,12 +56,23 @@ def test_classification_dataset_info_from_func(data_dir):
 
 
 def test_classification_dataset_from_dltp(dltp_dir):
-    #dataset = ClassificationDataset.from_dltp(dltp_dir / 'data/projects/Example_Classification_Fruit.dltp')
-    pass
+    dataset = ClassificationDataset.from_dltp(dltp_dir / 'Example_Classification_Fruit.dltp')
+
+    assert isinstance(dataset.imgs, list)
+    assert len(dataset.imgs) == 50
+    assert os.path.relpath(dataset.imgs[0]) == '../images/fruit/apple_braeburn/apple_braeburn_001.png'
+
+    assert isinstance(dataset.infos, list)
+    assert len(dataset.infos) == 50
+    assert dataset.infos[0]['labels'] == 'apple_braeburn'
 
 
 def test_classification_dataset_to_dltp(data_dir):
-    pass
+    dataset = ClassificationDataset.from_dltp(data_dir / 'projects/Example_Classification_Fruit.dltp')
+
+    ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=data_dir / 'Example_Classification_Fruit_gen.dltp',
+        parent_dltp_path=data_dir / 'projects/Example_Classification_Fruit.dltp')
 
 
 def test_classification_dataset_numpy_tfms(data_dir):

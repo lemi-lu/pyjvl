@@ -247,10 +247,27 @@ class BaseDataset:
 
     @classmethod
     def from_dltp(cls, path):
-        raise NotImplementedError
+        """
+        this function aim at parsing the special sqlite dltp database, and import the imgs and infos
 
-    def to_dltp(self, path):
-        raise NotImplementedError
+             :param path: please input the essential dltp database path name
+         """
+        from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
+
+        imgs, infos = SqliteDltpParsing(path).to_dataset()
+
+        return cls(imgs, infos)
+
+    def to_dltp(self, path, parent_dltp_path=None):
+        """
+        this function aim at generate the special sqlite dltp database, and export the imgs and infos
+
+             :param path: please input the essential dltp database path name
+             :param parent_dltp_path: please input the reference dltp path name
+         """
+        from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
+
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path)
 
     @classmethod
     def from_fiftyone(cls, dataset):
@@ -433,12 +450,6 @@ class ClassificationDataset(BaseDataset):
     def info_from_folder(self, k=-1):
         return self.info_from_func(lambda img_path: {'labels': [img_path.parent.parts[k]]})
 
-    @classmethod
-    def from_dltp(cls, path):
-        raise NotImplementedError
-
-    def to_dltp(self, path):
-        raise NotImplementedError
 
 
 class ObjDetectionDataset(BaseDataset):
@@ -523,13 +534,6 @@ class ObjDetectionDataset(BaseDataset):
         dataset = cls(imgs, infos)
         return dataset
 
-    @classmethod
-    def from_dltp(cls, path):
-        raise NotImplementedError
-
-    def to_dltp(self, path):
-        raise NotImplementedError
-
 
 class ObjDetectionOrientedDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
@@ -540,13 +544,6 @@ class ObjDetectionOrientedDataset(BaseDataset):
         raise NotImplementedError
 
     def _do_albumentations_tfm(self, img, info, tfm):
-        raise NotImplementedError
-
-    @classmethod
-    def from_dltp(cls, path):
-        raise NotImplementedError
-
-    def to_dltp(self, path):
         raise NotImplementedError
 
 
@@ -561,13 +558,6 @@ class InstanceSegmDataset(BaseDataset):
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
 
-    @classmethod
-    def from_dltp(cls, path):
-        raise NotImplementedError
-
-    def to_dltp(self, path):
-        raise NotImplementedError
-
 
 class SemanticSegmDataset(BaseDataset):
     def __init__(self, imgs, infos, color_mode=None):
@@ -578,11 +568,4 @@ class SemanticSegmDataset(BaseDataset):
         raise NotImplementedError
 
     def _do_albumentations_tfm(self, img, info, tfm):
-        raise NotImplementedError
-
-    @classmethod
-    def from_dltp(cls, path):
-        raise NotImplementedError
-
-    def to_dltp(self, path):
         raise NotImplementedError
