@@ -2,11 +2,12 @@
 Copyright (C) 2022 JABIL
 
 '''
+import torch
 from pathlib import Path
 from copy import deepcopy
+from torchvision.transforms.functional import to_tensor
 from ..utilities import *
 from .label_info import *
-from torchvision.transforms.functional import to_tensor
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -60,7 +61,6 @@ class BaseDataset:
 
         self.train_tensor_tfms = list()
         self.val_tensor_tfms = list()
-        self.session = None
 
     def update_infos_image_size(self):
         for i, img in enumerate(self.imgs):
@@ -109,6 +109,7 @@ class BaseDataset:
         return img and info after transform
         '''
         img, info = self.imgs[idx], self.infos[idx]
+        info = deepcopy(info)
         img_path = None
         if isinstance(img, (str, Path)):
             img_path = img
@@ -171,6 +172,24 @@ class BaseDataset:
         idxs = [i for i, (img_path, info) in enumerate(zip(self.imgs, self.infos))
                 if func(img_path, info)]
         return idxs
+
+    def filter_by_idxs(self, idxs):
+        '''
+        in:
+            idxs (list): [1, 2, 5, ..]
+        '''
+        data = deepcopy(self)
+
+        if idxs:
+            imgs = [data.imgs[i] for i in idxs]
+            infos = [data.infos[i] for i in idxs]
+            data.imgs = list(imgs)
+            data.infos = self.infos.__class__(infos)
+        else:
+            data.imgs.clear()
+            data.infos.clear()
+        return data
+
 
     def sorted(self, func=None, reverse=False):
         ''' Return a new dataset containing all items from the iterable in ascending order.
@@ -326,10 +345,14 @@ class BaseDataset:
             if dataset.startswith('temp') and now_time - float(dataset.split('_')[-1]) >= 3600 * 24:
                 fo.delete_dataset(dataset)
         dataset = self.to_fiftyone(name)
-        self.session = fo.launch_app(dataset, port=port)
+        return fo.launch_app(dataset, port=port)
 
     def show_dist(self):
         self.infos.show_dist()
+
+    def vis(self, **kwargs):
+        from .vis import DatasetVis
+        return DatasetVis(self, **kwargs)
 
 
 class ClassificationDataset(BaseDataset):
@@ -400,10 +423,12 @@ class ClassificationDataset(BaseDataset):
         return dataset
 
     def _do_imgaug_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        img = tfm.augment_image(img)
+        return img, info
 
     def _do_albumentations_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        img = tfm(image=img)['image']
+        return img, info
 
     def info_from_folder(self, k=-1):
         return self.info_from_func(lambda img_path: {'labels': [img_path.parent.parts[k]]})
@@ -422,10 +447,41 @@ class ObjDetectionDataset(BaseDataset):
         self.infos = ObjDetectionLabelInfoList(self.infos)
 
     def _do_imgaug_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        import imgaug
+        img_shape = img.shape
+        tfm = tfm.to_deterministic()
+        img = tfm.augment_images([img])[0]
+        if info['labels']:
+            xyxy_arr = np.array([box for box in info['bboxes']], dtype=np.float32)
+            bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
+            bbs = aug.augment_bounding_boxes([bbs])[0]
+            bbs_keep = bbs.remove_out_of_image_fraction(0.5)
+            valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
+            bbs_keep = bbs_keep.clip_out_of_image()
+            xyxy_arr = bbs_keep.to_xyxy_array(dtype=np.float32)
+            info['bboxes'] = xyxy_arr.tolist()
+            for k, v in info.items():
+                if k != 'bboxes':
+                    info[k] = [v[i] for i in valid_mask]
+        return img, info
 
     def _do_albumentations_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        import albumentations as A
+        if isinstance(tfm, A.Compose):
+            tfm = tfm.transforms
+        else:
+            tfm = [tfm]
+        info_fields = [k for k in info.keys() if k != 'bboxes']
+        tfm = A.Compose(tfm, bbox_params=A.BboxParams('pascal_voc',
+                                                      label_fields=info_fields))
+        result = tfm(image=img, **info)
+        img = result['image']
+        for k, v in result.items():
+            if k != 'image':
+                info[k] = v
+
+        info['bboxes'] = [list(box) for box in info['bboxes']]
+        return img, info
 
     def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         import fiftyone as fo

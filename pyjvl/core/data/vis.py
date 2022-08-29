@@ -1,0 +1,338 @@
+'''
+Copyright (C) 2022 JABIL
+
+'''
+import torch
+import cv2
+import numpy as np
+import os.path as osp
+from PIL import Image
+from bokeh.plotting import figure, show
+from bokeh.models import ColumnDataSource, Column, Row, PreText
+from bokeh.models.tools import WheelZoomTool, BoxZoomTool
+from bokeh.events import MouseMove as MouseMoveEvent
+from bokeh.events import DoubleTap as DoubleTapEvent
+from bokeh.io import output_notebook
+from bokeh.resources import INLINE
+from bokeh.models.callbacks import CustomJS
+from ..utilities.image import get_img_shape
+from .label_info import *
+output_notebook(INLINE)
+
+
+COLOR_MAP = [
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b",
+    "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#aec7e8", "#ffbb78",
+    "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#c7c7c7",
+    "#dbdb8d", "#9edae5", "#000000"]
+
+def _pick_color(i):
+    return COLOR_MAP[i%len(COLOR_MAP)]
+
+def _img_tensor_to_img(img_t):
+    if img_t.dtype == torch.float32:
+        img_t = img_t * 255
+        img_t = img_t.type(torch.uint8)
+
+    assert img_t.dtype == torch.uint8
+    assert img_t.dim() == 3
+
+    img = img_t.permute((1,2,0)).cpu().numpy()
+    if img.shape[2] == 1:
+        img = img[:, :, 0]
+    else:
+        img = cv2.cvtColor(img, cv2.COLOR_RGB2RGBA)
+        img_h, img_w = img.shape[:2]
+        img = img.view(dtype=np.uint32).reshape(img_h, img_w)
+    return img
+
+
+def _draw_label_info_on_figure(fig, info, labelset):
+    if isinstance(info, ClassificationLabelInfo):
+        text = info['labels']
+        x = [0] * len(text)
+        y = [(i+1)*18 for i in range(len(text))]
+        color = [_pick_color(labelset.index(l)) for l in text]
+        data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
+        fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
+                 color='color', text_alpha=0.7, text_font_style='bold')
+
+
+class DatasetVis:
+    def __init__(self, dataset, idxs=None, ncols=5, nrows=1,
+            size=320, sync_axes=False,
+            selected_transform='With Transform'):
+        '''
+        '''
+        self.dataset = dataset
+        if idxs != None:
+            self.dataset = dataset.filter_by_idxs(idxs)
+        self.selected_dataset = self.dataset
+        self.idx = 0
+        self.ncols = ncols
+        self.nrows = nrows
+        self.size = size
+        self.sync_axes = sync_axes
+        self.selected_transform = selected_transform
+        self.splitset = ['train', 'val', 'test']
+        self.selected_splitset = self.splitset
+        self.labelset = dataset.labelset()
+        self.selected_labelset = self.labelset
+        self._rendor()
+
+    def _get_config_widgets(self):
+        from ipywidgets import widgets
+
+        self.splitset_selector = widgets.SelectMultiple(
+            options=self.splitset,
+            value=self.selected_splitset,
+            rows=len(self.splitset),
+            description='Split Set',
+            disabled=False,
+        )
+
+        self.labelset_selector = widgets.SelectMultiple(
+            options=self.labelset,
+            value=self.selected_labelset,
+            rows=7,
+            description='Label Set',
+            disabled=False
+        )
+
+        self.transform_selector = widgets.Select(
+            options=['With Transform', 'Without Transform', 'Debug Transform'],
+            value=self.selected_transform,
+            rows=3,
+            description='Transform:',
+            disabled=False
+        )
+
+        self.cols_selector = widgets.IntSlider(
+            value=self.ncols,
+            min=1,
+            max=50,
+            step=1,
+            description='Cols:',
+            disabled=False,
+            continuous_update=False,
+            orientation='horizontal',
+            readout=True,
+            readout_format='d'
+        )
+
+        self.rows_selector = widgets.IntSlider(
+            value=self.nrows,
+            min=1,
+            max=10,
+            step=1,
+            description='Rows:',
+            disabled=False,
+            continuous_update=False,
+            orientation='horizontal',
+            readout=True,
+            readout_format='d'
+        )
+
+        self.size_selector = widgets.IntSlider(
+            value=self.size,
+            min=200,
+            max=1000,
+            step=20,
+            description='Size:',
+            disabled=False,
+            continuous_update=False,
+            orientation='horizontal',
+            readout=True,
+            readout_format='d'
+        )
+
+        self.syncaxes_selector = widgets.Checkbox(
+            value=self.sync_axes,
+            description='SyncAxes',
+            disabled=False,
+            indent=True
+        )
+
+        return widgets.HBox([widgets.VBox([self.cols_selector, self.rows_selector,
+            self.size_selector, self.syncaxes_selector]),
+            widgets.VBox([self.splitset_selector, self.transform_selector]),
+            self.labelset_selector])
+
+    def _select_dataset(self):
+        def _filter_func(img, info):
+            if info.split_type not in self.selected_splitset:
+                return False
+            labels = info['labels'] if info['labels'] else ['backgroud']
+            if set(labels) & set(self.selected_labelset):
+                return True
+            return False
+        dataset = self.dataset.filter_by_func(_filter_func)
+        if self.selected_transform == 'Without Transform':
+            dataset.set_numpy_tfms([], [])
+            dataset.set_tensor_tfms([], [])
+        return dataset
+
+    def _update_config(self):
+        if hasattr(self, 'cols_selector'):
+            self.ncols = self.cols_selector.value
+            self.nrows = self.rows_selector.value
+            self.size = self.size_selector.value
+            self.sync_axes = self.syncaxes_selector.value
+            self.selected_transform = self.transform_selector.value
+            self.selected_labelset = self.labelset_selector.value
+            self.selected_splitset = self.splitset_selector.value
+            dataset = self._select_dataset()
+            if dataset.imgs != self.selected_dataset.imgs:
+                self.idx = 0
+            self.selected_dataset = dataset
+            self._rendor()
+
+    @classmethod
+    def new_btn_widget(cls, label, handler=None, style=None, layout=None):
+        "Return a Button widget with specified `handler`."
+        from ipywidgets import widgets
+        btn = widgets.Button(description=label, layout=layout)
+        if handler is not None: btn.on_click(handler)
+        if style is not None: btn.button_style = style
+        return btn
+
+    def _get_navigate_bar(self):
+        from ipywidgets import widgets, Layout
+        batch = self.ncols * self.nrows
+        half_batch = int(batch / 2)
+        prev_btn = self.new_btn_widget('Prev batch', style="info",
+                                       handler=lambda _: self._update_step(-batch),
+                                        layout=Layout(height='auto', width='100px'))
+        half_prev_btn = self.new_btn_widget('Prev', style="info",
+                                                handler=lambda _: self._update_step(-half_batch),
+                                                layout=Layout(height='auto', width='60px'))
+        half_next_btn = self.new_btn_widget('Next', style="primary",
+                                                handler=lambda _: self._update_step(half_batch),
+                                                layout=Layout(height='auto', width='60px'))
+        next_btn = self.new_btn_widget('Next batch', style="primary",
+                                           handler=lambda _: self._update_step(batch),
+                                           layout=Layout(height='auto', width='100px'))
+
+        progress_bar = widgets.IntSlider(self.idx, 0, max(len(self.selected_dataset) - 1, 0), step=batch,
+                                         description=' Index:',
+                                         continuous_update=False,
+                                         readout=True,
+                                         readout_format='d',
+                                         layout=Layout(width='40%'))
+        progress_bar.observe(lambda change: self._update_index(change['new']), names='value')
+        progress_txt = widgets.Label('Total: {}'.format(len(self.selected_dataset)),
+                                     layout=Layout(width='10%'))
+
+        refresh_btn = self.new_btn_widget('Update', style="warning",
+                                   handler=lambda _: self._update_config(),
+                                   layout=Layout(height='auto', width='100px'))
+
+        nvi_bar = widgets.HBox([prev_btn, half_prev_btn, half_next_btn, next_btn,
+                                refresh_btn, progress_bar, progress_txt])
+        return nvi_bar
+
+    def _update_index(self, idx):
+        self.idx = idx % len(self.selected_dataset)
+        self._rendor()
+
+    def _update_step(self, step):
+        idx = self.idx + step
+        self._update_index(idx)
+
+    def _get_figure_size_and_xy_range(self, img_w, img_h):
+        frame_width = self.size
+        frame_height = int(img_h * (frame_width / img_w))
+
+        x_range = (0, img_w)
+        y_range = (img_h, 0)
+        if self.sync_axes and self._first_img_figure is not None:
+            x_range = self._first_img_figure.x_range
+            y_range = self._first_img_figure.y_range
+
+        return (frame_width, frame_height), (x_range, y_range)
+
+    def _get_single_img_figure(self, i):
+        # get img and info
+        img, info = self.selected_dataset[i]
+        img_path = self.selected_dataset.imgs[i]
+        img = _img_tensor_to_img(img)
+        img_flipud = np.flipud(img)
+        img_h, img_w = img.shape
+
+        # get figure size and xy_range
+        frame_size, xy_range = self._get_figure_size_and_xy_range(img_w, img_h)
+
+        # create figure
+        p = figure(x_range=xy_range[0], y_range=xy_range[1],
+                   frame_width=frame_size[0], frame_height=frame_size[1],
+                   x_axis_type=None, y_axis_type=None,
+                   width_policy='min', height_policy='min',
+                   tools=['reset', 'pan'])
+
+        # add figure tools
+        bbox_zoom = BoxZoomTool(match_aspect=True)
+        wheel_zoom = WheelZoomTool(dimensions='both', zoom_on_axis=False, maintain_focus=True)
+        p.add_tools(bbox_zoom, wheel_zoom)
+        p.toolbar.active_scroll = wheel_zoom
+        if img.dtype == np.uint8:
+            p.image(image=[img_flipud], x=[0], y=[img_h], dw=[img_w], dh=[img_h], palette="Greys256")
+        else:
+            p.image_rgba(image=[img_flipud], x=0, y=img_h, dw=img_w, dh=img_h)
+
+        # draw label info
+        _draw_label_info_on_figure(p, info, self.labelset)
+
+        # show img info
+        img_info_text = PreText(sizing_mode='stretch_width', default_size=200)
+        img_info_text.text = 'Set:{}, Path:{}'.format(info.split_type, img_path)
+
+        # show pixel info
+        pixel_info_text = PreText(sizing_mode='stretch_width', default_size=200)
+        pixel_info_text.text = 'X: ,Y: ,V: '
+
+        # pixel info update when mouse move
+        p.js_on_event(MouseMoveEvent, CustomJS(args=dict(info_text=pixel_info_text, img=img, is_rgba=img.dtype == np.uint32), code="""
+            const x = parseInt(Number(cb_obj["x"]));
+            const y = parseInt(Number(cb_obj["y"]));
+            info_text.text = "X:" + String(x) + ",Y:" + String(y) + ",V:";
+            if (is_rgba) {
+                const rgba = img[y][x];
+                const r = (rgba >> 0) & 0xff;
+                const g = (rgba >> 8) & 0xff;
+                const b = (rgba >> 16) & 0xff;
+                info_text.text += String(r) + "," + String(g) + "," + String(b);
+            } else {
+                const pixel = img[y][x];
+                info_text.text += pixel;
+            }
+        """))
+
+        if self._first_img_figure is None:
+            self._first_img_figure = p
+        return Column(children=[pixel_info_text, p, img_info_text])
+
+    def _show_dataset_with_bokeh(self):
+        col_layout = []
+        self._first_img_figure = None
+        for row in range(self.nrows):
+            row_layout = []
+            for col in range(self.ncols):
+                i = row * self.ncols + col + self.idx
+                if i >= len(self.selected_dataset):
+                    break
+                p = self._get_single_img_figure(i)
+                row_layout.append(p)
+            if row_layout:
+                col_layout.append(Row(*row_layout))
+        if col_layout:
+            doc = Column(children=col_layout)
+            show(doc)
+
+    def _rendor(self):
+        from IPython.display import clear_output, display
+        config_widgets = self._get_config_widgets()
+        navigate_bar = self._get_navigate_bar()
+        clear_output()
+        display(config_widgets)
+        display(navigate_bar)
+        self._show_dataset_with_bokeh()
