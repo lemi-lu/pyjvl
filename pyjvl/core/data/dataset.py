@@ -343,7 +343,8 @@ class BaseDataset:
         ''' convert numpy format to torch.Tensor format
         '''
         img_t = to_tensor(img)
-        info_t = info.to_tensor()
+        c, h, w = img_t.shape
+        info_t = info.to_tensor(w, h)
         return img_t, info_t
 
     def _do_tensor_tfms(self, img_t, info_t):

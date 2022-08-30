@@ -457,7 +457,7 @@ class SqliteDltpParsing:
 
 class SqliteDltpGenerator:
     def __init__(self, database_filename, imgs=None, infos=None):
-        self.database_filename = Path(database_filename)
+        self.database_filename = None if database_filename is None else Path(database_filename)
         self.conn = sqlite3.connect(database=self.database_filename)
         self.cursor = self.conn.cursor()
         # print('connect database successful')

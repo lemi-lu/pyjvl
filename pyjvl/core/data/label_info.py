@@ -27,7 +27,7 @@ class BaseLabelInfo(dict):
         if hasattr(info, 'image_size'):
             self.image_size = info.image_size
 
-    def to_tensor(self):
+    def to_tensor(self, img_w, img_h):
         raise NotImplementedError
 
 
@@ -40,7 +40,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
         if 'labels' not in self:
             self['labels'] = []
 
-    def to_tensor(self):
+    def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         return info_t
 
@@ -61,7 +61,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
     def boxes(self):
         return self['boxes']
 
-    def to_tensor(self):
+    def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['boxes'] = torch.as_tensor(info_t['boxes'], dtype=torch.float32)
@@ -110,7 +110,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     def rot_boxes(self):
         return self['rot_boxes']
 
-    def to_tensor(self):
+    def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['rot_boxes'] = torch.as_tensor(info_t['rot_boxes'], dtype=torch.float32)
@@ -156,7 +156,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     def polygons(self):
         return self['polygons']
 
-    def to_tensor(self):
+    def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         return info_t
 
@@ -194,6 +194,10 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
     def mask(self):
         raise NotImplementedError
+
+    def to_tensor(self, img_w, img_h):
+        info_t = deepcopy(self)
+        return info_t
 
     def tfm(self, func):
         raise NotImplementedError

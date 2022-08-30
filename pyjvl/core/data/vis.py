@@ -117,9 +117,24 @@ def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
 
 
 def _draw_semanticseg_label_info_on_figure(fig, info, labelset):
-    text = info['labels']
-    color = [_pick_color(labelset.index(l)) for l in text]
-    #TODO
+    text = list(set(info['labels']))
+    text_color = [_pick_color(labelset.index(l)) for l in text]
+    x = [0] * len(text)
+    y = [(i+1)*18 for i in range(len(text))]
+    text_data = ColumnDataSource(dict(x=x, y=y, color=text_color, text=text))
+    fig.text(source=text_data, x_offset=1, y_offset=1, text_font_size='10pt',
+             color='color', text_alpha=0.7, text_font_style='bold')
+
+    xs, xe, y, color = [], [], [], []
+    for label, region in zip(info['labels'], info['regions']):
+        for _xs, _xe, _y in region:
+            xs.append(_xs)
+            xe.append(_xe+1)
+            y.append(_y)
+            color.append(text_color[text.index(label)])
+    data = ColumnDataSource(dict(xs=xs, xe=xe, y=y, color=color))
+    fig.hbar(y='y', height=1, left='xs', right='xe', color='color', source=data,
+             line_alpha=0.05, fill_alpha=0.2)
 
 
 def _draw_label_info_on_figure(fig, info, labelset):
