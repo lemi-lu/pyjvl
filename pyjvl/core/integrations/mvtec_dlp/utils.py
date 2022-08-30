@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 """
+from pathlib import Path
 import sqlite3
 import os
 
@@ -29,7 +30,7 @@ class SqliteDltpParsing:
 
         param database_filename: the database filename needing to read and parse
         """
-        self.database_filename = database_filename
+        self.database_filename = Path(database_filename)
         self.conn = sqlite3.connect(self.database_filename)
         # print('opened database successfully')
         # create cursor
@@ -456,7 +457,7 @@ class SqliteDltpParsing:
 
 class SqliteDltpGenerator:
     def __init__(self, database_filename, imgs=None, infos=None):
-        self.database_filename = database_filename
+        self.database_filename = Path(database_filename)
         self.conn = sqlite3.connect(database=self.database_filename)
         self.cursor = self.conn.cursor()
         # print('connect database successful')
