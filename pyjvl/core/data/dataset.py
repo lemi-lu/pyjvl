@@ -19,6 +19,7 @@ class BaseDataset:
     (classification, obj_detection, obj_detection_oriented,
     instance_segmentation, semantic_segmentation).
     '''
+    info_class = BaseLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):
         '''
@@ -189,7 +190,6 @@ class BaseDataset:
             data.infos.clear()
         return data
 
-
     def sorted(self, func=None, reverse=False):
         ''' Return a new dataset containing all items from the iterable in ascending order.
             A custom function can be supplied to customize the sort order, and the
@@ -267,13 +267,6 @@ class BaseDataset:
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
         SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path)
-
-    @classmethod
-    def from_fiftyone(cls, dataset):
-        raise NotImplementedError
-
-    def to_fiftyone(self, name):
-        raise NotImplementedError
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
@@ -353,16 +346,58 @@ class BaseDataset:
             img_t, info_t = tfm(img_t, info_t)
         return img_t, info_t
 
-    def show(self, port=5151):
+    @classmethod
+    def from_fiftyone(cls, dataset):
+        '''
+        dataset from fiftyone dataset
+        '''
+        imgs = []
+        infos = BaseLabelInfoList([])
+        labelset = dataset.classes['ground_truth']
+        for sample in dataset:
+            info = cls.info_class.from_sample(sample, labelset)
+            infos.append(info)
+            imgs.append(sample.filepath)
+        dataset = cls(imgs, infos)
+        return dataset
+
+    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
+        '''
+        dataset to fiftyone_dataset
+        '''
+        from datetime import datetime
         import fiftyone as fo
-        import time
-        now_time = time.time()
-        name = 'temp_' + str(now_time)
-        for dataset in fo.list_datasets():
-            if dataset.startswith('temp') and now_time - float(dataset.split('_')[-1]) >= 3600 * 24:
-                fo.delete_dataset(dataset)
+        if name is None:
+            now_time = datetime.now()
+            name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
+        dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
+        samples = []
+        labelset = self.labelset()
+        for img_path, info in zip(self.imgs, self.infos):
+            sample = info.to_sample(img_path, labelset)
+            samples.append(sample)
+        dataset.add_samples(samples)
+        dataset.classes = {
+            "ground_truth": self.labelset(),
+            "predictions": self.labelset(),
+        }
+        return dataset
+
+    def show(self):
+        from datetime import datetime
+        import fiftyone as fo
+        from ..integrations.fiftyone.utils import get_session
+        session = get_session()
+        now_time = datetime.now()
+        name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
+        for dataset_name in fo.list_datasets():
+            if dataset_name.startswith('temp_') and (
+                    now_time - datetime.strptime(dataset_name[5:],
+                                                 '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
+                fo.delete_dataset(dataset_name)
         dataset = self.to_fiftyone(name)
-        return fo.launch_app(dataset, port=port)
+        session.dataset = dataset
+        session.show()
 
     def show_dist(self):
         self.infos.show_dist()
@@ -373,6 +408,8 @@ class BaseDataset:
 
 
 class ClassificationDataset(BaseDataset):
+    info_class = ClassificationLabelInfo
+
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ClassificationLabelInfoList(self.infos)
@@ -410,35 +447,6 @@ class ClassificationDataset(BaseDataset):
             infos.append(label_info)
         return cls(imgs, infos)
 
-    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
-        import fiftyone as fo
-        dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
-        for img_path, info in zip(self.imgs, self.infos):
-            sample = fo.Sample(filepath=img_path)
-            sample['tags'] = [info.split_type]
-            sample['ground_truth'] = fo.Classifications(
-                classifications=[fo.Classification(label=label, confidence=1) for label in info['labels']])
-            dataset.add_sample(sample)
-        return dataset
-
-    @classmethod
-    def from_fiftyone(cls, dataset):
-        imgs = []
-        infos = ClassificationLabelInfoList([])
-        for index, item in enumerate(dataset):
-            labels = []
-            for i in item.ground_truth.classifications:
-                labels.append(i.label)
-            info = ClassificationLabelInfo({'labels': labels})
-            for tag in item.tags:
-                if tag in ['train', 'val', 'test']:
-                    info.split_type = tag
-                    break
-            infos.append(info)
-            imgs.append(item.filepath)
-        dataset = cls(imgs, infos)
-        return dataset
-
     def _do_imgaug_tfm(self, img, info, tfm):
         img = tfm.augment_image(img)
         return img, info
@@ -451,21 +459,23 @@ class ClassificationDataset(BaseDataset):
         return self.info_from_func(lambda img_path: {'labels': [img_path.parent.parts[k]]})
 
 
-
 class ObjDetectionDataset(BaseDataset):
+    info_class = ObjDetectionLabelInfo
+
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionLabelInfoList(self.infos)
 
     def _do_imgaug_tfm(self, img, info, tfm):
         import imgaug
+        import numpy as np
         img_shape = img.shape
         tfm = tfm.to_deterministic()
         img = tfm.augment_images([img])[0]
         if info['labels']:
             xyxy_arr = np.array([box for box in info['bboxes']], dtype=np.float32)
             bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
-            bbs = aug.augment_bounding_boxes([bbs])[0]
+            bbs = tfm.augment_bounding_boxes([bbs])[0]
             bbs_keep = bbs.remove_out_of_image_fraction(0.5)
             valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
             bbs_keep = bbs_keep.clip_out_of_image()
@@ -494,48 +504,10 @@ class ObjDetectionDataset(BaseDataset):
         info['bboxes'] = [list(box) for box in info['bboxes']]
         return img, info
 
-    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
-        import fiftyone as fo
-        dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
-        for img_path, info in zip(self.imgs, self.infos):
-            img_shape = get_img_shape(img_path)
-            sample = fo.Sample(filepath=img_path)
-            sample['tags'] = [info.split_type]
-            sample['ground_truth'] = fo.Detections(
-                detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box), img_shape=img_shape)) for
-                            label, box in zip(info['labels'], info['boxes'])])
-            dataset.add_sample(sample)
-        return dataset
-
-    @classmethod
-    def from_fiftyone(cls, dataset):
-        imgs = []
-        infos = ObjDetectionLabelInfoList([])
-        for index, item in enumerate(dataset):
-            img_path = item.filepath
-            img_shape = get_img_shape(img_path)
-            imgs.append(img_path)
-            labels = []
-            boxes = []
-            for detection in item['ground_truth'].detections:
-                label = detection.label
-                box = detection.bounding_box
-                box = scale_to_real(box, img_shape)
-                box = ltwh_to_ltrb(box)
-                labels.append(label)
-                boxes.append(box)
-            info = ObjDetectionLabelInfo({'labels': labels, 'boxes': boxes})
-            info.image_size = (img_shape[0], img_shape[1])
-            for tag in item.tags:
-                if tag in ['train', 'val', 'test']:
-                    info.split_type = tag
-                    break
-            infos.append(info)
-        dataset = cls(imgs, infos)
-        return dataset
-
 
 class ObjDetectionOrientedDataset(BaseDataset):
+    info_class = ObjDetectionOrientedLabelInfo
+
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
@@ -548,6 +520,8 @@ class ObjDetectionOrientedDataset(BaseDataset):
 
 
 class InstanceSegmDataset(BaseDataset):
+    info_class = InstanceSegmLabelInfo
+
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = InstanceSegmLabelInfoList(self.infos)
@@ -560,6 +534,8 @@ class InstanceSegmDataset(BaseDataset):
 
 
 class SemanticSegmDataset(BaseDataset):
+    info_class = SemanticSegmLabelInfo
+
     def __init__(self, imgs, infos, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = SemanticSegmLabelInfoList(self.infos)
@@ -569,3 +545,13 @@ class SemanticSegmDataset(BaseDataset):
 
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
+
+    def to_fiftyone(self, name=None, persistent=False, overwrite=True):
+        dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)
+        labelset = self.labelset()
+        mask_targets = {}
+        for index, item in enumerate(labelset):
+            mask_targets[index] = item
+        dataset.default_mask_targets = mask_targets
+        dataset.mask_targets = {'ground_truth': mask_targets, 'predictions': mask_targets}
+        return dataset

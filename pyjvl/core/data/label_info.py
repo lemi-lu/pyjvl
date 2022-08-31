@@ -3,7 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 import torch
-from enum import Enum
+from ..utilities import *
 from copy import deepcopy
 import random
 import numpy as np
@@ -12,14 +12,13 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'ObjDetectionLabelInfo', 'ObjDetectionLabelInfoList',
            'ObjDetectionOrientedLabelInfo', 'ObjDetectionOrientedLabelInfoList',
            'InstanceSegmLabelInfo', 'InstanceSegmLabelInfoList',
-           'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList']
+           'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList', 'BaseLabelInfo', 'BaseLabelInfoList']
 
 
 class BaseLabelInfo(dict):
     def __init__(self, info=None):
         if info is not None:
             super().__init__(info)
-
         self.split_type = 'train'
         self.image_size = (0, 0)
         if hasattr(info, 'split_type'):
@@ -30,11 +29,35 @@ class BaseLabelInfo(dict):
     def to_tensor(self, img_w, img_h):
         raise NotImplementedError
 
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = cls()
+        info.image_size = get_img_shape(sample.filepath)
+        for tag in sample.tags:
+            if tag in ['train', 'val', 'test']:
+                info.split_type = tag
+                break
+        return info
+
+    def to_sample(self, img_path, labelset):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        sample = fo.Sample(img_path)
+        sample['tags'].append(self.split_type)
+        self.image_size = get_img_shape(img_path)
+        return sample
+
 
 class ClassificationLabelInfo(BaseLabelInfo):
     """
     labels: ['A']
     """
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -43,6 +66,28 @@ class ClassificationLabelInfo(BaseLabelInfo):
     def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         return info_t
+
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = super().from_sample(sample, labelset)
+        labels = []
+        for i in sample.ground_truth.classifications:
+            labels.append(i.label)
+        info['labels'] = labels
+        return cls(info)
+
+    def to_sample(self, img_path, labelset=None):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        sample = super().to_sample(img_path, labelset)
+        sample['ground_truth'] = fo.Classifications(
+            classifications=[fo.Classification(label=label, confidence=1) for label in self['labels']])
+        return sample
 
 
 class ObjDetectionLabelInfo(BaseLabelInfo):
@@ -68,6 +113,37 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         else:
             info_t['boxes'] = torch.zeros((0, 4), dtype=torch.float32)
         return info_t
+
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = super().from_sample(sample, labelset)
+        labels = []
+        boxes = []
+        for detection in sample.ground_truth.detections:
+            label = detection.label
+            box = detection.bounding_box
+            box = scale_to_real(box, info.image_size)
+            box = ltwh_to_ltrb(box)
+            labels.append(label)
+            boxes.append(box)
+        info['labels'] = labels
+        info['boxes'] = boxes
+        return cls(info)
+
+    def to_sample(self, img_path, labelset=None):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        sample = super().to_sample(img_path, labelset)
+        sample['ground_truth'] = fo.Detections(
+            detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box),
+                                                                             img_shape=self.image_size)) for label, box
+                        in zip(self['labels'], self['boxes'])])
+        return sample
 
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError
@@ -99,7 +175,38 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         if 'labels' not in self:
             self.labels = []
         if 'rot_boxes' not in self:
-            self.rot_boxes = []
+            self.rot_bboxes = []
+
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = super().from_sample(sample, labelset)
+        labels = []
+        rot_boxes = []
+        for Polyline in sample.ground_truth.polylines:
+            label = Polyline.label
+            polygon = Polyline.points
+            polygon = scale_to_real(polygon, info.image_size)
+            rot_box = polygon_to_rot_box(polygon)
+            labels.append(label)
+            rot_boxes.append(rot_box)
+        info['labels'] = labels
+        info['rot_boxes'] = rot_boxes
+        return cls(info)
+
+    def to_sample(self, img_path, labelset=None):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        sample = super().to_sample(img_path, labelset)
+        sample['ground_truth'] = fo.Polylines(polylines=[
+            fo.Polyline(label=label, closed=True,
+                        points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
+            label, rot_box in zip(self['labels'], self['rot_boxes'])])
+        return sample
 
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError
@@ -137,7 +244,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
 class InstanceSegmLabelInfo(BaseLabelInfo):
     '''
         labels: ['A', 'B', 'A', ...]
-        polygons: [[[x1,y1],[x2,y2], ...], ...[[x1,y1], [x2,y2], ...]]
+        polygons: [[(x1,y1),(x2,y2), ...], ...[(x1,y1), (x2,y2), ...]]
     '''
 
     def __init__(self, info=None):
@@ -146,6 +253,36 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             self.labels = []
         if 'polygons' not in self:
             self.polygons = []
+
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = super().from_sample(sample, labelset)
+        labels = []
+        polygons = []
+        for Polyline in sample.ground_truth.polylines:
+            label = Polyline.label
+            polygon = Polyline.points[0]
+            polygon = scale_to_real(polygon, info.image_size)
+            labels.append(label)
+            polygons.append(polygon)
+        info['labels'] = labels
+        info['polygons'] = polygons
+        return cls(info)
+
+    def to_sample(self, img_path, labelset=None):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        sample = super().to_sample(img_path, labelset)
+        sample['ground_truth'] = fo.Polylines(
+            polylines=[fo.Polyline(label=label, closed=True,
+                                   points=[real_to_scale(polygon, img_shape=self.image_size)]) for
+                       label, polygon in zip(self['labels'], self['polygons'])])
+        return sample
 
     def boxes(self):
         raise NotImplementedError
@@ -192,8 +329,59 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         if 'regions' not in self:
             self.regions = None
 
-    def mask(self):
-        raise NotImplementedError
+    @classmethod
+    def from_sample(cls, sample, labelset=None):
+        '''
+        read info from fiftyone sample
+        '''
+        info = super().from_sample(sample, labelset)
+        mask = sample.ground_truth.mask
+        info = cls(info)
+        labels, regions = info.from_mask(mask, labelset)
+        info['labels'] = labels
+        info['regions'] = regions
+        return info
+
+    def to_sample(self, img_path, labelset=None):
+        '''
+        get fiftyone sample from info and img_path
+        '''
+        import fiftyone as fo
+        assert labelset is not None
+        sample = super().to_sample(img_path, labelset)
+        mask = self.to_mask(labelset)
+        label = fo.Segmentation(mask=mask)
+        sample['labels'] = self['labels']
+        sample['ground_truth'] = label
+        return sample
+
+    def to_mask(self, labelset):
+        '''
+        get mask from info and labelset
+        '''
+        mask = np.zeros((self.image_size[0], self.image_size[1]))
+        for label, region in zip(self['labels'], self['regions']):
+            temp_mask = rle_to_mask(region, self.image_size)
+            reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
+            index = reverse_mask_targets[label]
+            mask[temp_mask != 0] = index
+        return mask
+
+    def from_mask(self, mask, labelset):
+        '''
+        get info from mask and labelset
+        '''
+        labels = []
+        regions = []
+        for i in range(len(labelset)):
+            if i in mask:
+                label = labelset[i]
+                temp_mask = mask.copy()
+                temp_mask[temp_mask != i] = 0
+                region = mask_to_rle(temp_mask)
+                labels.append(label)
+                regions.append(region)
+        return labels, regions
 
     def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
@@ -226,7 +414,11 @@ class BaseLabelInfoList(list):
         return labels
 
     def labelset(self):
-        return sorted(list(set(self.labels())))
+        label_set = sorted(list(set(self.labels())))
+        if 'backgroud' in label_set:
+            label_set.remove('backgroud')
+            label_set.insert(0, 'backgroud')
+        return label_set
 
     def get_dist(self):
         '''
@@ -422,6 +614,20 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
 class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([SemanticSegmLabelInfo(info) for info in info_list])
+
+    def labels(self):
+        labels = ['backgroud']
+        for info in self:
+            if info['labels']:
+                labels += info['labels']
+        return labels
+
+    def labelset(self):
+        label_set = sorted(list(set(self.labels())))
+        if 'backgroud' in label_set:
+            label_set.remove('backgroud')
+        label_set.insert(0, 'backgroud')
+        return label_set
 
     def nms(self, iou_threshold=0.5):
         return SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])

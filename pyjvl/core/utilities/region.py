@@ -55,8 +55,8 @@ def polygon_to_mask(poly):
     '''
     from PIL import Image, ImageDraw
     poly = np.array(poly, dtype=np.float64).reshape(-1, 2)
-    _,_,r,b = polygon_to_bbox(poly)
-    mask = Image.new('L', (int(r+1), int(b+1)), 0)
+    _, _, r, b = polygon_to_bbox(poly)
+    mask = Image.new('L', (int(r + 1), int(b + 1)), 0)
     mask_draw = ImageDraw.Draw(mask)
     mask_draw.polygon(poly.flatten().tolist(), outline=255, fill=255, width=1)
     return np.array(mask)
@@ -70,7 +70,7 @@ def mask_to_polygon(mask):
         poly (list): [[x1,y1], [x2,y2], ... ]
     '''
     mask = mask.astype(np.uint8)
-    ret = cv2.findContours(mask, cv2.RETR_TREE,cv2.CHAIN_APPROX_SIMPLE)
+    ret = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
     contours = ret[0] if len(ret) != 3 else ret[1]
     if not contours:
         return []
@@ -102,7 +102,7 @@ def mask_to_rle(mask):
     return rle
 
 
-def rle_to_mask(rle):
+def rle_to_mask(rle, img_shape=None):
     '''
     in:
         rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
@@ -110,12 +110,17 @@ def rle_to_mask(rle):
         mask (np.ndarray): H x W
     '''
     rle = np.array(rle, dtype=np.uint32).reshape(-1, 3)
-    width = int(max(rle[:, 1])) + 1
-    height = int(max(rle[:, 2])) + 1
+    if img_shape is None:
+        width = int(max(rle[:, 1])) + 1
+        height = int(max(rle[:, 2])) + 1
+    else:
+        width = img_shape[1]
+        height = img_shape[0]
     mask = np.zeros((height, width), dtype=np.uint8)
     for xs, xe, y in rle:
-        mask[y, xs:xe+1] = 255
+        mask[y, xs:xe + 1] = 1
     return mask
+
 
 def polygon_to_bbox(poly):
     '''
@@ -128,4 +133,4 @@ def polygon_to_bbox(poly):
     x = poly[:, 0]
     y = poly[:, 1]
     l, r, t, b = min(x), max(x), min(y), max(y)
-    return [l,t,r,b]
+    return [l, t, r, b]
