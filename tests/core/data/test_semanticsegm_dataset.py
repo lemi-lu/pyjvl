@@ -9,15 +9,21 @@ def test_semanticsegm_dataset_from_dltp(dltp_dir):
 
     assert isinstance(dataset.infos, list)
     assert len(dataset.infos) == 30
+    total_labels_num = 0
     for info in dataset.infos:
-        print(len(info['labels']), len(info['masks']))
-        print(info['labels'], len(info['masks']))
+        total_labels_num += len(info['labels'])
+    # 26 semantic segmentation boxes are actually annotated
+    assert total_labels_num == 26
 
 
 def test_semanticsegm_dataset_to_dltp(data_dir, tmp_path):
     dataset = SemanticSegmDataset.from_dltp(data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
 
+    # test with the property of parent_dltp_path
     SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
         path=tmp_path / 'Example_SemanticSegm_Pills_gen.dltp',
         parent_dltp_path=data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
 
+    # test without the property of parent_dltp_path
+    SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=tmp_path / 'Example_SemanticSegm_Pills_gen1.dltp')

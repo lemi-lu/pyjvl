@@ -63,16 +63,27 @@ def test_classification_dataset_from_dltp(dltp_dir):
     assert os.path.basename(dataset.imgs[0]) == 'apple_braeburn_001.png'
 
     assert isinstance(dataset.infos, list)
+    # There are actually 50 label messages
     assert len(dataset.infos) == 50
     assert dataset.infos[0]['labels'] == ['apple_braeburn']
-    print(dataset.infos)
+    assert dataset.infos[10]['labels'] == ['apple_golden_delicious']
+    assert dataset.infos[20]['labels'] == ['apple_topaz']
+    assert dataset.infos[0].split_type == 'val'
+    assert dataset.infos[1].split_type == 'test'
+    assert dataset.infos[2].split_type == 'train'
+
 
 def test_classification_dataset_to_dltp(data_dir, tmp_path):
     dataset = ClassificationDataset.from_dltp(data_dir / 'projects/Example_Classification_Fruit.dltp')
 
+    # test with the property of parent_dltp_path
     ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
         path=tmp_path / 'Example_Classification_Fruit_gen.dltp',
         parent_dltp_path=data_dir / 'projects/Example_Classification_Fruit.dltp')
+
+    # test without the property of parent_dltp_path
+    ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=tmp_path / 'Example_Classification_Fruit_gen1.dltp')
 
 
 def test_classification_dataset_numpy_tfms(data_dir):

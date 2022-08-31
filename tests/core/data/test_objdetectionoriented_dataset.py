@@ -9,11 +9,21 @@ def test_objdetectionoriented_dataset_from_dltp(dltp_dir):
 
     assert isinstance(dataset.infos, list)
     assert len(dataset.infos) == 20
+    total_labels_num = 0
+    for info in dataset.infos:
+        total_labels_num += len(info['labels'])
+    # 313 object detection boxes are actually annotated
+    assert total_labels_num == 313
 
 
 def test_objdetectionoriented_dataset_to_dltp(data_dir, tmp_path):
     dataset = ObjDetectionOrientedDataset.from_dltp(data_dir / 'projects/Example_ObjDetection_Oriented_Screws.dltp')
 
+    # test with the property of parent_dltp_path
     ObjDetectionOrientedDataset(dataset.imgs, dataset.infos).to_dltp(
         path=tmp_path / 'Example_ObjDetection_Oriented_Screws_gen.dltp',
         parent_dltp_path=data_dir / 'projects/Example_ObjDetection_Oriented_Screws.dltp')
+
+    # test without the property of parent_dltp_path
+    ObjDetectionOrientedDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=tmp_path / 'Example_ObjDetection_Oriented_Screws_gen1.dltp')
