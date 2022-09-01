@@ -2,7 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
-__all__ = ['list_files', 'list_imgs', 'delete_invalid_imgs']
+__all__ = ['list_files', 'list_imgs', 'detect_invalid_imgs']
 
 
 def _list_files(p, f, extensions):
@@ -51,9 +51,9 @@ def list_imgs(path, check_ext=True, recurse=True, followlinks=True):
                       recurse=recurse, followlinks=followlinks)
 
 
-def delete_invalid_imgs(path, recurse=True, followlinks=True, check_img_data=False):
+def detect_invalid_imgs(path, recurse=True, followlinks=True, check_img_data=False):
     '''
-    Delete all invalid images from the directory.
+    Detect all invalid images from the directory.
 
     in:
         path (directory path): '/path/of/img_dir'

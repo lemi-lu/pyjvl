@@ -478,9 +478,6 @@ class ClassificationDataset(BaseDataset):
         img = tfm(image=img)['image']
         return img, info
 
-    def info_from_folder(self, k=-1):
-        return self.info_from_func(lambda img_path: {'labels': [img_path.parent.parts[k]]})
-
 
 class ObjDetectionDataset(BaseDataset):
     info_class = ObjDetectionLabelInfo
