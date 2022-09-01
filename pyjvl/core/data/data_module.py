@@ -27,10 +27,13 @@ class DefaultDataModule(pl.LightningDataModule):
     '''
     '''
     def __init__(self, dataset,
-            bs=8, num_workers=4,
-            train_batch_sampler='balance',
-            train_batch_tfm=None,
-            val_batch_tfm=None, **kwargs):
+                 bs=8,
+                 num_workers=4,
+                 train_batch_sampler='balance',
+                 train_batch_tfm=None,
+                 val_batch_tfm=None,
+                 **kwargs):
+        super().__init__()
         self.dataset = dataset
         self.bs = bs
         self.num_workers = num_workers

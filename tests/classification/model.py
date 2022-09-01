@@ -2,14 +2,15 @@
 Copyright (C) 2022 JABIL
 
 '''
-import numpy as np
 import cv2
-import torch
+import numpy as np
 import pytorch_lightning as pl
+import torch
 from torch.utils.data import DataLoader, Dataset
+
 from pyjvl.classification import Classifier
-from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import ClassificationDataset
+from pyjvl.core.data import DatasetInfo
 
 
 def test_instantiate():
@@ -78,6 +79,5 @@ def test_train_with_dltp(dltp_dir):
     model = Classifier(data.dataset_info())
 
     dm = data.to_data_module(bs=2, num_workers=0)
-    dl = dm.train_dataloader()
     trainer = pl.Trainer(max_epochs=2)
-    trainer.fit(model, dl)
+    trainer.fit(model, dm)
