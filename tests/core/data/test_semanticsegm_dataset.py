@@ -21,9 +21,15 @@ def test_semanticsegm_dataset_to_dltp(data_dir, tmp_path):
 
     # test with the property of parent_dltp_path
     SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_SemanticSegm_Pills_gen.dltp',
-        parent_dltp_path=data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
+        path=tmp_path / 'Example_SemanticSegm_Pills_gen1.dltp',
+        parent_dltp_path=data_dir / 'projects/Example_SemanticSegm_Pills.dltp',
+        image_base_path_mode=1)
 
     # test without the property of parent_dltp_path
     SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_SemanticSegm_Pills_gen1.dltp')
+        path=tmp_path / 'Example_SemanticSegm_Pills_gen2.dltp',
+        image_base_path_mode=2)
+
+    SemanticSegmDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=tmp_path / 'Example_SemanticSegm_Pills_gen3.dltp',
+        image_base_path_mode=3)

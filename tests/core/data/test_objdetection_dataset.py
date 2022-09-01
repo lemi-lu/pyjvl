@@ -25,9 +25,15 @@ def test_objdetection_dataset_to_dltp(data_dir, tmp_path):
 
     # test with the property of parent_dltp_path
     ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_ObjDetection_PillBags_gen.dltp',
-        parent_dltp_path=data_dir / 'projects/Example_ObjDetection_PillBags.dltp')
+        path=tmp_path / 'Example_ObjDetection_PillBags_gen1.dltp',
+        parent_dltp_path=data_dir / 'projects/Example_ObjDetection_PillBags.dltp',
+        image_base_path_mode=1)
 
     # test without the property of parent_dltp_path
     ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_ObjDetection_PillBags_gen1.dltp')
+        path=tmp_path / 'Example_ObjDetection_PillBags_gen2.dltp',
+        image_base_path_mode=2)
+
+    ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
+        path=tmp_path / 'Example_ObjDetection_PillBags_gen3.dltp',
+        image_base_path_mode=3)

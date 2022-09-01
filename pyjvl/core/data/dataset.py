@@ -257,16 +257,24 @@ class BaseDataset:
 
         return cls(imgs, infos)
 
-    def to_dltp(self, path, parent_dltp_path=None):
+    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
         """
         this function aim at generate the special sqlite dltp database, and export the imgs and infos
 
              :param path: please input the essential dltp database path name
              :param parent_dltp_path: please input the reference dltp path name
+             :image_base_path_mode: set a common base path for all images that are loaded from the same drive
+                        (by changing the image base path ,the paths stored with the images are adapted accordingly
+                        so that the images used by the project remain the same, if you want to use different, use the
+                        relocate images button below)
+                        Option params:  [1,2,3]
+                            1 : image base path relative to the project folders (default)
+                            2 : no image base path: all images are stored with their absolute paths
+                            3 : absolute image base path
          """
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
-        SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path)
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path, image_base_path_mode)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
