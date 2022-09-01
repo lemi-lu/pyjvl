@@ -33,14 +33,14 @@ def test_available_registry():
 def test_train_and_predict():
     labels = ["a", "b", "c", "d"]
     size = 10
-    data_info = DatasetInfo(labels, multi_label=False)
+    data_info = DatasetInfo(labels, multi_label=False, img_channel=1)
 
     model = Classifier(data_info)
 
     class MockDataset(Dataset):
 
         def __getitem__(self, idx):
-            return torch.randn(3, 32, 32), {"labels": list(self._generate_labels())}
+            return torch.randn(1, 32, 32), {"labels": list(self._generate_labels())}
 
         def _generate_labels(self):
             return np.random.choice(labels, 1)
@@ -59,12 +59,13 @@ def test_train_and_predict():
     trainer.fit(model, train_dataloader, test_dataloader)
 
     trainer.model.freeze()
-    output = trainer.model.predict(torch.randn(1, 3, 32, 32))
+    output = trainer.model.predict(torch.randn(1, 1, 32, 32))
     assert output.shape == (1, len(labels))
 
 
 def test_train_with_dltp(dltp_dir):
     data = ClassificationDataset.from_dltp(dltp_dir / 'Example_Classification_Fruit.dltp')
+    data.imgs = [dltp_dir / img_path for img_path in data.imgs]
     data.random_split()
 
     def resize_to_32(img, info):

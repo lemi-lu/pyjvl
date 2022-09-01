@@ -4,7 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 from enum import Enum
 from types import FunctionType
-from typing import Optional, Callable, Any, Tuple, Dict, Union, Mapping, Sequence
+from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence
 
 import numpy as np
 import torch
@@ -39,7 +39,6 @@ class Classifier(GeneralModel):
     def __init__(self,
                  data_info: DatasetInfo = None,
                  backbone: Union[str, Tuple[nn.Module, int]] = "swsl_resnet18",
-                 backbone_kwargs: Optional[Dict] = None,
                  head: Union[str, FunctionType, nn.Module] = "linear",
                  pool_type: Optional[str] = "avg",
                  pretrained: Union[bool, str] = True,
@@ -55,8 +54,6 @@ class Classifier(GeneralModel):
         super().__init__(loss_fn, learning_rate, optimizer, lr_scheduler, metrics)
 
         assert data_info is not None, "The `data_info` can not be None"
-        if not backbone_kwargs:
-            backbone_kwargs = {}
 
         self.labelset = data_info.labelset
         self.multi_label = data_info.multi_label
@@ -65,12 +62,13 @@ class Classifier(GeneralModel):
         if isinstance(backbone, tuple):
             backbone, num_features = backbone
         else:
-            backbone, num_features = self.get_backbone_from_registry(backbone)(pretrained=pretrained, **backbone_kwargs)
+            backbone, num_features = self.get_backbone_from_registry(backbone)(pretrained=pretrained,
+                                                                               in_chans=data_info.img_channel)
 
         if isinstance(head, str):
-            head = self.__class__.heads.get(head)(num_features=num_features,
-                                                  num_classes=self.num_classes,
-                                                  pool_type=pool_type)
+            head = self.get_head_from_registry(head)(num_features=num_features,
+                                                     num_classes=self.num_classes,
+                                                     pool_type=pool_type)
         else:
             head = head(num_features, self.num_classes, pool_type) if isinstance(head, FunctionType) else head
 
