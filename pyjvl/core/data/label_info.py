@@ -420,6 +420,9 @@ class BaseLabelInfoList(list):
             label_set.insert(0, 'backgroud')
         return label_set
 
+    def is_multi_label(self):
+        return True
+
     def get_dist(self):
         '''
         Out:
@@ -541,6 +544,11 @@ class ClassificationLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([ClassificationLabelInfo(info) for info in info_list])
 
+    def is_multi_label(self):
+        for info in self:
+            if len(info['labels']) > 1:
+                return True
+        return False
 
 class ObjDetectionLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):

@@ -125,6 +125,21 @@ class BaseDataset:
         '''
         return self.infos.labelset()
 
+    def img_channel(self):
+        if self.color_mode is None:
+            img_shape = get_img_shape(self.imgs[0])
+            if len(img_shape) == 2:
+                return 1
+            return img_shape[-1]
+        return len(self.color_mode)
+
+    def dataset_info(self, mutli_label=None):
+        from .dataset_info import DatasetInfo
+        if mutli_label is None:
+            mutli_label = self.infos.is_multi_label()
+        dataset_info = DatasetInfo(self.labelset(), self.img_channel(), mutli_label)
+        return dataset_info
+
     def filter_by_func(self, func):
         '''
         Filter a subdataset by a custom function.

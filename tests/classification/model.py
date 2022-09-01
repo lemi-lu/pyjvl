@@ -1,0 +1,82 @@
+'''
+Copyright (C) 2022 JABIL
+
+'''
+import numpy as np
+import cv2
+import torch
+import pytorch_lightning as pl
+from torch.utils.data import DataLoader, Dataset
+from pyjvl.classification import Classifier
+from pyjvl.core.data import DatasetInfo
+from pyjvl.core.data import ClassificationDataset
+
+
+def test_instantiate():
+    data_info = DatasetInfo(["a", "b", "c"])
+
+    model = Classifier(data_info)
+
+
+def test_get_from_registry():
+    print(Classifier.get_head_from_registry("linear"))
+    print(Classifier.get_backbone_from_registry("resnet18"))
+
+
+def test_available_registry():
+    assert len(Classifier.available_backbones()) >= 1
+    assert len(Classifier.available_heads()) >= 1
+    print(Classifier.available_backbones())
+    print(Classifier.available_heads())
+
+
+def test_train_and_predict():
+    labels = ["a", "b", "c", "d"]
+    size = 10
+    data_info = DatasetInfo(labels, multi_label=False)
+
+    model = Classifier(data_info)
+
+    class MockDataset(Dataset):
+
+        def __getitem__(self, idx):
+            return torch.randn(3, 32, 32), {"labels": list(self._generate_labels())}
+
+        def _generate_labels(self):
+            return np.random.choice(labels, 1)
+
+        def __len__(self):
+            return size
+
+    def collate_fn(batch):
+        images = [bi[0] for bi in batch]
+        labels = [bi[1] for bi in batch]
+        return torch.stack(images), labels
+
+    train_dataloader = DataLoader(MockDataset(), batch_size=2, shuffle=True, collate_fn=collate_fn)
+    test_dataloader = DataLoader(MockDataset(), batch_size=2, collate_fn=collate_fn)
+    trainer = pl.Trainer(max_epochs=2)
+    trainer.fit(model, train_dataloader, test_dataloader)
+
+    trainer.model.freeze()
+    output = trainer.model.predict(torch.randn(1, 3, 32, 32))
+    assert output.shape == (1, len(labels))
+
+
+def test_train_with_dltp(dltp_dir):
+    data = ClassificationDataset.from_dltp(dltp_dir / 'Example_Classification_Fruit.dltp')
+    data.random_split()
+
+    def resize_to_32(img, info):
+        img = cv2.resize(img, (32, 32))
+        return img, info
+
+    tfms = [resize_to_32]
+    data.set_numpy_tfms(tfms, tfms)
+
+    model = Classifier(data.dataset_info())
+
+    dm = data.to_data_module(bs=2, num_workers=0)
+    dl = dm.train_dataloader()
+    trainer = pl.Trainer(max_epochs=2)
+    trainer.fit(model, dl)
