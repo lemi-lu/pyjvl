@@ -4,7 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 import numpy as np
 from random import shuffle
-from torch.utils.data import BatchSampler
+from torch.utils.data import BatchSampler, SequentialSampler
 
 
 class UniformSampler:
@@ -32,6 +32,8 @@ class BalanceBatchSampler(BatchSampler):
     '''Mini-batch sampler balance each category
     '''
     def __init__(self, infos, bs):
+        samper = SequentialSampler(infos)
+        super().__init__(samper, batch_size=bs, drop_last=True)
         self.infos = infos
         self.bs = bs
         self.labelset_sampler = UniformSampler(self.infos.labelset())
