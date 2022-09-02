@@ -18,18 +18,18 @@ class LinearHead(nn.Module):
         self.pool_type = pool_type
 
         if pool_type == "cat":
-            num_features *= 2
+            self.num_features = num_features * 2
 
-        self.linear = nn.Linear(num_features, num_classes)
+        self.linear = nn.Linear(self.num_features, num_classes)
 
     def forward(self, x: Tensor):
         if self.pool_type == "avg":
             x = F.adaptive_avg_pool2d(x, output_size=1)
         elif self.pool_type == "max":
-            x = F.adaptive_max_pool2d(x)
+            x = F.adaptive_max_pool2d(x, output_size=1)
         elif self.pool_type == "cat":
             x1 = F.adaptive_avg_pool2d(x, output_size=1)
-            x2 = F.adaptive_max_pool2d(x)
+            x2 = F.adaptive_max_pool2d(x, output_size=1)
             x = torch.cat([x1, x2], dim=1)
         if x.dim() == 4:
             x = x[:, :, 0, 0]
