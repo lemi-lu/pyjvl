@@ -2,20 +2,25 @@
 Copyright (C) 2022 JABIL
 
 '''
-import numpy as np
 from random import shuffle
-from torch.utils.data import BatchSampler, SequentialSampler
+from typing import Iterator, Dict
+
+import numpy as np
+from torch.utils.data import BatchSampler, Sampler
+from torch.utils.data.sampler import T_co
+
+from .label_info import BaseLabelInfoList
 
 
 class UniformSampler:
     '''samples elements uniformly
     '''
+
     def __init__(self, items):
         self.items = items
         self._remain_items = list()
 
     def __call__(self, k=1):
-        import copy
         k_items = []
         while k > 0:
             if len(self._remain_items) <= k:
@@ -28,23 +33,31 @@ class UniformSampler:
         return k_items
 
 
-class BalanceBatchSampler(BatchSampler):
-    '''Mini-batch sampler balance each category
-    '''
-    def __init__(self, infos, bs):
-        samper = SequentialSampler(infos)
-        super().__init__(samper, batch_size=bs, drop_last=True)
+class BalanceSampler(Sampler):
+
+    def __init__(self, infos: BaseLabelInfoList, bs: int):
+        super().__init__(infos)
         self.infos = infos
         self.bs = bs
         self.labelset_sampler = UniformSampler(self.infos.labelset())
-        label_list = self.assgin_single_label(infos)
-        self.by_category_sampler = {}
+        self.single_labels = self.assgin_single_label(self.infos)
+        self.by_cls_idxs: Dict[str, UniformSampler] = {}
         for label in self.infos.labelset():
-            idxs = [i for i, _label in enumerate(label_list) if _label == label]
-            sampler = UniformSampler(idxs)
-            self.by_category_sampler[label] = sampler
+            idxs = [i for i, _label in enumerate(self.single_labels) if _label == label]
+            self.by_cls_idxs[label] = UniformSampler(idxs)
 
-    def assgin_single_label(self, infos):
+    def __iter__(self) -> Iterator[T_co]:
+        bs_idxs = []
+        for i in range(len(self)):
+            if len(bs_idxs) == 0:
+                pick_labels = self.labelset_sampler(k=self.bs)
+                for lbl in pick_labels:
+                    bs_idxs += self.by_cls_idxs[lbl](1)
+            idx = bs_idxs.pop()
+            yield idx
+
+    @classmethod
+    def assgin_single_label(cls, infos: BaseLabelInfoList):
         '''
         eg:
             If an image contains more than one category,
@@ -73,23 +86,13 @@ class BalanceBatchSampler(BatchSampler):
         return label_list
 
     def __len__(self):
-        return len(self.infos) // self.bs
-
-    def __iter__(self):
-        for _ in range(len(self)):
-            pick_labelset = self.labelset_sampler(self.bs)
-            batch = []
-            for label in pick_labelset:
-                idxs = self.by_category_sampler[label](1)
-                batch += idxs
-            yield batch
+        return len(self.infos)
 
 
 def batch_sampler_factory(name, infos, bs):
     batch_sampler_class_table = {
-        'balance': BalanceBatchSampler,
+        'balance': BalanceSampler,
     }
 
     assert name in batch_sampler_class_table
-
-    return batch_sampler_class_table[name](infos, bs)
+    return BatchSampler(BalanceSampler(infos, bs), batch_size=bs, drop_last=True)
