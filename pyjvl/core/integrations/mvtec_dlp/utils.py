@@ -307,8 +307,9 @@ class SqliteDltpParsing:
                 image_base_path = Path(image_base_path).relative_to('file:')
             else:
                 image_base_path = Path(image_base_path)
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path)).resolve()
-                if not img_path.startswith('file:') else Path(img_path).relative_to('file:')
+
+        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
+                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
         labelclasses_name = db_data['labelclasses']['name']
         labelclass_id = db_data['image_labels']['labelclass_id']
@@ -339,8 +340,8 @@ class SqliteDltpParsing:
                 image_base_path = Path(image_base_path).relative_to('file:')
             else:
                 image_base_path = Path(image_base_path)
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path)).resolve()
-                if not img_path.startswith('file:') else Path(img_path).relative_to('file:')
+        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
+                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
         labelclasses_name = db_data['labelclasses']['name']
         labelclss_id = db_data['labels']['labelclass_id']
@@ -410,8 +411,8 @@ class SqliteDltpParsing:
                 image_base_path = Path(image_base_path).relative_to('file:')
             else:
                 image_base_path = Path(image_base_path)
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path)).resolve()
-                if not img_path.startswith('file:') else Path(img_path).relative_to('file:')
+        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
+                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
         imgs_id_list = db_data['images']['id']
         labelclasses_name = db_data['labelclasses']['name']
@@ -702,12 +703,13 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('insert table project data successful')
 
-    def inserttable_images(self, pid, url, project_id=1, extra_data=''):
+    def inserttable_images(self, pid, url, extra_data='', project_id=1):
         insert_sql = """
             insert into images(id, project_id, url, extra_data)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (pid, project_id, url, extra_data)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?)
+        """
+        url = str(url).replace('\\', '/')
+        self.cursor.execute(insert_sql, (pid, project_id, str(url), extra_data))
         self.conn.commit()
         # print('insert table images data successful')
 
@@ -794,6 +796,93 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('insert table image custom data data successful')
 
+
+    def deletetable_project(self):
+        delete_sql = """
+            delete from project
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table project data successful')
+
+    def deletetable_images(self):
+        delete_sql = """
+            delete from images
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table images data successful')
+
+    def deletetable_labelclasses(self):
+        delete_sql = """
+            delete from labelclasses
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table labelclasses data successful')
+
+    def deletetable_image_labels(self):
+        delete_sql = """
+            delete from image_labels
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table image_labels data successful')
+
+    def deletetable_labels(self):
+        delete_sql = """
+            delete from labels
+        """
+        self.cursor.execute(delete_sql)
+        # print('delete table labels data successful')
+
+    def deletetable_image_splits(self):
+        delete_sql = """
+            delete from image_splits
+        """
+        self.cursor.execute(delete_sql)
+        # print('delete table image_splits data successful')
+
+    def deletetable_image_splits_mapping(self):
+        delete_sql = """
+            delete from image_splits_mapping
+        """
+        self.cursor.execute(delete_sql)
+        # print('insert table labels data successful')
+
+    def deletetable_label_custom_data(self):
+        delete_sql = """
+            delete from label_custom_data
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table label custom data data successful')
+
+    def deletetable_label_class_custom_data(self):
+        delete_sql = """
+            delete from label_class_custom_data
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table label class custom data data successful')
+
+    def deletetable_image_filters(self):
+        delete_sql = """
+            delete from image_filters
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table image filters data successful')
+
+    def deletetable_image_custom_data(self):
+        delete_sql = """
+            delete from image_custom_data
+        """
+        self.cursor.execute(delete_sql)
+        self.conn.commit()
+        # print('delete table image custom data data successful')
+
+
     def batch_create_dltp_tables(self):
         self.createtable_image_custom_data()
         self.createtable_image_filters()
@@ -806,6 +895,19 @@ class SqliteDltpGenerator:
         self.createtable_labelclasses()
         self.createtable_labels()
         self.createtable_project()
+
+    def batch_get_cleaned_dltp_tables(self):
+        self.deletetable_image_custom_data()
+        self.deletetable_image_filters()
+        self.deletetable_image_labels()
+        self.deletetable_image_splits()
+        self.deletetable_image_splits_mapping()
+        self.deletetable_images()
+        self.deletetable_label_class_custom_data()
+        self.deletetable_label_custom_data()
+        self.deletetable_labelclasses()
+        self.deletetable_labels()
+        self.deletetable_project()
 
     def batch_inserttable_images(self, images_pid, images_url, images_extra_data):
         # for table images
@@ -974,9 +1076,10 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)) for img_path in imgs]
+                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
+                              for img_path in imgs]
             elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path) for img_path in imgs]
+                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
             else:
                 raise ValueError('Please enter the specified value ')
             parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
@@ -990,14 +1093,14 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.basename(common_path)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
+                image_base_path = os.path.join('../', os.path.basename(common_path))
             elif image_base_path_mode == 2:
-                images_url = [img_path for img_path in imgs]
+                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
             elif image_base_path_mode == 3:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
+                images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
                 image_base_path = common_path
             else:
                 raise ValueError('Please enter the specified value, Optional:[1,2,3] ')
@@ -1056,7 +1159,8 @@ class SqliteDltpGenerator:
             creation_time, modification_time = cls_res
 
         # batch create eleven specific table
-        gen.batch_create_dltp_tables()
+        # gen.batch_create_dltp_tables()
+        gen.batch_get_cleaned_dltp_tables()
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table image_labels
@@ -1096,9 +1200,10 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)) for img_path in imgs]
+                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
+                              for img_path in imgs]
             elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path) for img_path in imgs]
+                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
             else:
                 raise ValueError('Please enter the specified value ')
             parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
@@ -1113,14 +1218,14 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.basename(common_path)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
+                image_base_path = os.path.join('../', os.path.basename(common_path))
             elif image_base_path_mode == 2:
-                images_url = [img_path for img_path in imgs]
+                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
             elif image_base_path_mode == 3:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
+                images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
                 image_base_path = common_path
             else:
                 raise ValueError('Please enter the specified value, Optional:[1,2,3]')
@@ -1194,9 +1299,9 @@ class SqliteDltpGenerator:
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
             image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
             image_base_path, method, creation_time, modification_time = det_res
-
         # batch create eleven specific table
-        gen.batch_create_dltp_tables()
+        # gen.batch_create_dltp_tables()
+        gen.batch_get_cleaned_dltp_tables()
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table labels
@@ -1236,9 +1341,10 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)) for img_path in imgs]
+                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
+                              for img_path in imgs]
             elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path) for img_path in imgs]
+                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
             else:
                 raise ValueError('Please enter the specified value ')
 
@@ -1254,14 +1360,14 @@ class SqliteDltpGenerator:
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.basename(common_path)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
+                image_base_path = os.path.join('../', os.path.basename(common_path))
             elif image_base_path_mode == 2:
-                images_url = [img_path for img_path in imgs]
+                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
             elif image_base_path_mode == 3:
                 common_path = os.path.commonpath(imgs)
-                images_url = [img_path.relative_to(common_path) for img_path in imgs]
+                images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
                 image_base_path = common_path
             else:
                 raise ValueError('Please enter the specified value, Optional:[1,2,3]')
@@ -1337,7 +1443,8 @@ class SqliteDltpGenerator:
             image_base_path, method, creation_time, modification_time = seg_res
 
         # batch create eleven specific table
-        gen.batch_create_dltp_tables()
+        # gen.batch_create_dltp_tables()
+        gen.batch_get_cleaned_dltp_tables()
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table labels
@@ -1367,6 +1474,12 @@ class SqliteDltpGenerator:
         gen.close_database()
 
     def save(self, save_dltp_path, image_base_path_mode=1):
+        import shutil
+        import os.path as osp
+
+        ref_dltp_module = osp.abspath(osp.join(osp.abspath(osp.dirname(osp.realpath(__file__))),
+                                               "reference_template.dltp"))
+        shutil.copy(ref_dltp_module, save_dltp_path)
         # get parse dltp sqlite function
         if self.database_filename is not None:
             parse_parent_dltp = SqliteDltpParsing(self.database_filename)
