@@ -300,7 +300,13 @@ class SqliteDltpParsing:
                 for img_path in db_data['images']['url']]
         labelclasses_name = db_data['labelclasses']['name']
         labelclass_id = db_data['image_labels']['labelclass_id']
-        all_labels = [labelclasses_name[i - 1] for i in labelclass_id]
+        labelclasses_id = db_data['labelclasses']['id']
+        labelclasses_id2name = {}
+        for idx in range(len(labelclasses_id)):
+            lcid = labelclasses_id[idx]
+            labelclasses_id2name[lcid] = labelclasses_name[idx]
+
+        all_labels = [labelclasses_id2name[i] for i in labelclass_id]
         all_imgs_id = db_data['images']['id']
         image_splits_mapping = db_data['image_splits_mapping']['type']
 
@@ -331,9 +337,14 @@ class SqliteDltpParsing:
                 if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
         labelclasses_name = db_data['labelclasses']['name']
-        labelclss_id = db_data['labels']['labelclass_id']
+        labelclasses_id = db_data['labelclasses']['id']
+        labels_labelclass_id = db_data['labels']['labelclass_id']
+        labelclass_id2name ={}
+        for idx in range(len(labelclasses_id)):
+            lcid = labelclasses_id[idx]
+            labelclass_id2name[lcid] = labelclasses_name[idx]
         imgs_id_list = db_data['images']['id']
-        all_labels = [labelclasses_name[i - 1] for i in labelclss_id]
+        all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
         all_bboxes = db_data['labels']['region']
         labels_img_id_list = db_data['labels']['image_id']
         image_splits_mapping = db_data['image_splits_mapping']['type']
@@ -356,7 +367,6 @@ class SqliteDltpParsing:
                     # convert region bytes to float
                     convert_label = obj_from_region_blob(all_bboxes[idx])
                     tmp_imgs_infos[img_id]['boxes'].append(convert_label['box'])
-
                     if len(db_data['image_splits_mapping']['type']) > 0:
                         tmp_imgs_infos = ObjDetectionLabelInfo(tmp_imgs_infos)
                         tmp_imgs_infos.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
@@ -403,8 +413,13 @@ class SqliteDltpParsing:
                 for img_path in db_data['images']['url']]
         imgs_id_list = db_data['images']['id']
         labelclasses_name = db_data['labelclasses']['name']
-        labels_labelclsss_id = db_data['labels']['labelclass_id']
-        all_labels = [labelclasses_name[i - 1] for i in labels_labelclsss_id]
+        labelclasses_id = db_data['labelclasses']['id']
+        labelclass_id2name ={}
+        for idx in range(len(labelclasses_id)):
+            lcid = labelclasses_id[idx]
+            labelclass_id2name[lcid] = labelclasses_name[idx]
+        labels_labelclass_id = db_data['labels']['labelclass_id']
+        all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
         all_region = db_data['labels']['region']
         labels_img_id_list = db_data['labels']['image_id']
         image_splits_mapping = db_data['image_splits_mapping']['type']

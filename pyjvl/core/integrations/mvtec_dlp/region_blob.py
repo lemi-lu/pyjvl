@@ -103,6 +103,11 @@ def obj_from_region_blob(blob):
             xywhr = xywhr.tolist()
             xywhr[-1] = -np.rad2deg(xywhr[-1])
             return {'rot_box': xywhr}
+        elif seg_type == b'RECT1':
+            xywh, _ = _read_nums(blob, np.float64, 4)
+            x, y, w, h = xywh.tolist()
+            xyxy = [x, y, x+w, y+h]
+            return {'box': xyxy}
 
     raise NotImplementedError
 
