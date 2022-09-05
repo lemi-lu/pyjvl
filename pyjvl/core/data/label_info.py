@@ -469,8 +469,7 @@ class BaseLabelInfoList(list):
                 mat[class_name_array.index(label)][index] += 1
             if len(info['labels']) == 0:
                 mat[class_name_array.index('backgroud')][index] += 1
-        mat = mat / np.sum(mat, axis=1, keepdims=True)
-        mat[mat == np.inf] = 0
+        mat = mat / (np.sum(mat, axis=1, keepdims=True) + 1e-6)
 
         # target_dist and cur_dist is categories and split array
         split_array = [-1] * sample_num
