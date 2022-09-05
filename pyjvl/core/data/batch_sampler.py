@@ -22,7 +22,7 @@ class UniformSampler:
 
     def __call__(self, k=1):
         k_items = []
-        while k > 0:
+        while k > 0 and len(self.items) > 0:
             if len(self._remain_items) <= k:
                 items = self.items.copy()
                 shuffle(items)
@@ -34,21 +34,23 @@ class UniformSampler:
 
 
 class BalanceSampler(Sampler):
-
     def __init__(self, infos: BaseLabelInfoList, bs: int):
         super().__init__(infos)
         self.infos = infos
         self.bs = bs
-        self.labelset_sampler = UniformSampler(self.infos.labelset())
         self.single_labels = self.assgin_single_label(self.infos)
         self.by_cls_idxs: Dict[str, UniformSampler] = {}
+        labelset = []
         for label in self.infos.labelset():
             idxs = [i for i, _label in enumerate(self.single_labels) if _label == label]
             self.by_cls_idxs[label] = UniformSampler(idxs)
+            if len(idxs) > 0:
+                labelset.append(label)
+        self.labelset_sampler = UniformSampler(labelset)
 
     def __iter__(self) -> Iterator[T_co]:
         bs_idxs = []
-        for i in range(len(self)):
+        for _ in range(len(self)):
             if len(bs_idxs) == 0:
                 pick_labels = self.labelset_sampler(k=self.bs)
                 for lbl in pick_labels:
