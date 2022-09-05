@@ -9,5 +9,6 @@ from .image import *
 from .region import *
 from .box import *
 from .notebook import *
+from .color import *
 
 __all__ = [k for k in globals().keys() if not k.startswith("_")]

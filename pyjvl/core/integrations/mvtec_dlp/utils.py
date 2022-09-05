@@ -12,19 +12,6 @@ IMAGE2SPLITS_MAPPING_DICT = {0: 'train', 1: 'val', 2: 'test'}
 SPLITS2IMAGE_MAPPING_DICT = {'train': 0, 'val': 1, 'test': 2}
 
 
-def get_color():
-    from random import randint as ri
-    color: int
-    color1 = ri(16, 255)
-    color2 = ri(16, 255)
-    color3 = ri(16, 255)
-    color1 = hex(color1)
-    color2 = hex(color2)
-    color3 = hex(color3)
-    ans = "#" + color1[2:] + color2[2:] + color3[2:]
-    return ans
-
-
 def judge_method_type(label_type):
     if 'boxes' in label_type:
         method = "OBJECT_DETECTION"
@@ -698,8 +685,9 @@ class SqliteDltpGenerator:
                                 export_path, creation_time, modification_time, program_version, extra_data)
             VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
-        self.cursor.execute(insert_sql, (pid, name, description, method, file_path, image_base_path, export_path,
-                                         creation_time, modification_time, program_version, extra_data))
+        self.cursor.execute(insert_sql, (pid, str(name), str(description), method, str(file_path), str(image_base_path),
+                                         str(export_path), creation_time, modification_time, str(program_version),
+                                         extra_data))
         self.conn.commit()
         # print('insert table project data successful')
 
@@ -716,9 +704,9 @@ class SqliteDltpGenerator:
     def inserttable_labelclasses(self, pid, name, color, project_id=1, shortcut='', halcon_id=-1):
         insert_sql = """
             insert into labelclasses(id, project_id, name, color, shortcut, halcon_id)
-            VALUES('%s', '%s', '%s', '%s', '%s', '%s')
-        """ % (pid, project_id, name, color, shortcut, halcon_id)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, project_id, str(name), str(color), str(shortcut), halcon_id))
         self.conn.commit()
         # print('insert table labelclasses data successful')
 
@@ -745,9 +733,10 @@ class SqliteDltpGenerator:
                                  is_generated, project_id=1):
         insert_sql = """
             insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
-            VALUES("%s", "%s", "%s", "%s", "%s", "%s", "%s", "%s")
-        """ % (pid, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, project_id, str(name), str(comment), seed_rand, train_percentage,
+                                         validation_percentage, is_generated))
         self.conn.commit()
         # print('insert table image_splits data successful')
 
@@ -763,36 +752,36 @@ class SqliteDltpGenerator:
     def inserttable_label_custom_data(self, pid, label_id, key, value):
         insert_sql = """
             insert into label_custom_data(id, label_id, key, value)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (pid, label_id, key, value)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, label_id, str(key), value))
         self.conn.commit()
         # print('insert table label custom data data successful')
 
     def inserttable_label_class_custom_data(self, pid, labelclass_id, key, value):
         insert_sql = """
             insert into label_custom_data(id, labelclass_id, key, value)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (pid, labelclass_id, key, value)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, labelclass_id, str(key), value))
         self.conn.commit()
         # print('insert table label class custom data data successful')
 
     def inserttable_image_filters(self, pid, project_id, name, expression):
         insert_sql = """
             insert into image_filters(id, project_id, name, expression)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (pid, project_id, name, expression)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, project_id, str(name), expression))
         self.conn.commit()
         # print('insert table image filters data successful')
 
     def inserttable_image_custom_data(self, pid, image_id, key, value):
         insert_sql = """
             insert into image_filters(id, image_id, key, value)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (pid, image_id, key, value)
-        self.cursor.execute(insert_sql)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.execute(insert_sql, (pid, image_id, str(key), value))
         self.conn.commit()
         # print('insert table image custom data data successful')
 
@@ -976,7 +965,7 @@ class SqliteDltpGenerator:
                                                    label_custom_data_key, label_custom_data_value)
 
     def batch_inserttable_project(self, parse_parent_dltp=None, image_base_path=None, method=None, creation_time=None,
-                                  modification_time=None):
+                                  modification_time=None, name=None):
         # for table project
         # # table header format:
         if parse_parent_dltp is not None:
@@ -1000,7 +989,7 @@ class SqliteDltpGenerator:
                                              project_extra_data)
         else:
             project_id = 1
-            project_name = 'Example'
+            project_name = name
             project_description = 'Example project'
             project_file_path = None
             project_export_path = None
@@ -1066,8 +1055,9 @@ class SqliteDltpGenerator:
             self.inserttable_labels(image_id, labelclass_id, region)
 
     @staticmethod
-    def parse_cls_parent_dltp(imgs, infos, parse_parent_dltp, image_base_path_mode):
+    def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode):
         from pyjvl.core.data.label_info import ClassificationLabelInfo
+        from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp is not None:
             project_data = parse_parent_dltp.parse_project()
@@ -1092,9 +1082,10 @@ class SqliteDltpGenerator:
             images_pid = [idx + 1 for idx in range(len(imgs))]
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
-                common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.join('../', os.path.basename(common_path))
+                imgs_common_path = os.path.commonpath(imgs)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
+                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
+                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
@@ -1122,10 +1113,7 @@ class SqliteDltpGenerator:
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
-            for _ in range(need_num):
-                tmp_color = get_color()
-                if tmp_color not in parent_labelclasses_color:
-                    final_labelclasses_color.append(tmp_color)
+            final_labelclasses_color.extend(get_color_list(need_num))
         else:
             final_labelclasses_name = parent_labelclasses_name
             final_labelclasses_id = parent_labelclasses_id
@@ -1145,18 +1133,20 @@ class SqliteDltpGenerator:
 
         creation_time = int(time.time())
         modification_time = int(time.time())
+        name = "Classification_" + str(os.path.basename(image_base_path))
 
         return images_pid, images_url, images_extra_data, image_labels_labelclas_id, image_splits_mapping_type, \
                final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
-               creation_time, modification_time
+               creation_time, modification_time, name
 
     def save_cls_res(self, save_dltp_path, parse_parent_dltp=None, image_base_path_mode=1):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get classification essential information
-        cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, parse_parent_dltp, image_base_path_mode)
+        cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+                                            image_base_path_mode)
         images_pid, images_url, images_extra_data, image_labels_labelclas_id, image_splits_mapping_type, \
             final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
-            creation_time, modification_time = cls_res
+            creation_time, modification_time, name = cls_res
 
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
@@ -1185,13 +1175,15 @@ class SqliteDltpGenerator:
             gen.batch_inserttable_image_custom_data(parse_parent_dltp)
         else:
             # for table project
-            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time)
+            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
+                                          name)
 
         gen.close_database()
 
     @staticmethod
-    def parse_det_parent_dltp(imgs, infos, parse_parent_dltp, image_base_path_mode, rotate=True):
+    def parse_det_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, rotate=True):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
+        from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp:
             project_data = parse_parent_dltp.parse_project()
@@ -1213,13 +1205,15 @@ class SqliteDltpGenerator:
             # Check whether a label is added
             all_labelclasses_name = parent_labelclasses_name
             method = project_data['method'][0]
+            name = project_data['name'][0]
         else:
             images_pid = [idx + 1 for idx in range(len(imgs))]
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
-                common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.join('../', os.path.basename(common_path))
+                imgs_common_path = os.path.commonpath(imgs)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
+                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
+                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
@@ -1247,10 +1241,7 @@ class SqliteDltpGenerator:
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
-            for _ in range(need_num):
-                tmp_color = get_color()
-                if tmp_color not in parent_labelclasses_color:
-                    final_labelclasses_color.append(tmp_color)
+            final_labelclasses_color.extend(get_color_list(need_num))
         else:
             final_labelclasses_name = parent_labelclasses_name
             final_labelclasses_id = parent_labelclasses_id
@@ -1286,19 +1277,27 @@ class SqliteDltpGenerator:
 
         creation_time = int(time.time())
         modification_time = int(time.time())
+        name_desc = str(os.path.basename(image_base_path)) if image_base_path != '' else 'instance1'
+        if parse_parent_dltp:
+            name = name
+        else:
+            if not rotate:
+                name = "Detection_" + name_desc
+            else:
+                name = "DetectionOriented_" + name_desc
 
         return images_pid, images_url, images_extra_data, labels_img_id, labels_labelclass_id, labels_region, \
                image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-               image_base_path, method, creation_time, modification_time
+               image_base_path, method, creation_time, modification_time, name
 
     def save_det_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, rotate=True):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get detection essential information
-        det_res = gen.parse_det_parent_dltp(self.imgs, self.infos, parse_parent_dltp, image_base_path_mode,
-                                            rotate=rotate)
+        det_res = gen.parse_det_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+                                            image_base_path_mode, rotate=rotate)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
             image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time = det_res
+            image_base_path, method, creation_time, modification_time, name = det_res
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
         gen.batch_get_cleaned_dltp_tables()
@@ -1326,13 +1325,15 @@ class SqliteDltpGenerator:
             gen.batch_inserttable_image_custom_data(parse_parent_dltp)
         else:
             # for table project
-            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time)
+            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
+                                          name)
 
         gen.close_database()
 
     @staticmethod
-    def parse_seg_parent_dltp(imgs, infos, parse_parent_dltp , image_base_path_mode=1, polygon=False):
+    def parse_seg_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
+        from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp:
             project_data = parse_parent_dltp.parse_project()
@@ -1355,13 +1356,15 @@ class SqliteDltpGenerator:
             # Check whether a label is added
             all_labelclasses_name = parent_labelclasses_name
             method = project_data['method'][0]
+            name = project_data['name'][0]
         else:
             images_pid = [idx + 1 for idx in range(len(imgs))]
             images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
             if image_base_path_mode == 1:
-                common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(common_path) for img_path in imgs]
-                image_base_path = os.path.join('../', os.path.basename(common_path))
+                imgs_common_path = os.path.commonpath(imgs)
+                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
+                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
+                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
@@ -1389,10 +1392,7 @@ class SqliteDltpGenerator:
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
-            for _ in range(need_num):
-                tmp_color = get_color()
-                if tmp_color not in parent_labelclasses_color:
-                    final_labelclasses_color.append(tmp_color)
+            final_labelclasses_color.extend(get_color_list(need_num))
         else:
             final_labelclasses_name = parent_labelclasses_name
             final_labelclasses_id = parent_labelclasses_id
@@ -1428,19 +1428,27 @@ class SqliteDltpGenerator:
 
         creation_time = int(time.time())
         modification_time = int(time.time())
-
+        name_desc = str(os.path.basename(image_base_path)) if image_base_path != '' else 'instance1'
+        if parse_parent_dltp:
+            name = name
+        else:
+            if not polygon:
+                name = "Semantic_Segmentation_" + name_desc
+            else:
+                name = "Instance_Segmentation_" + name_desc
+        print(name)
         return images_pid, images_url, images_extra_data, labels_img_id, labels_labelclass_id, labels_region, \
                image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-               image_base_path, method, creation_time, modification_time
+               image_base_path, method, creation_time, modification_time, name
 
     def save_seg_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get segmentation essential information
-        seg_res = gen.parse_seg_parent_dltp(self.imgs, self.infos, parse_parent_dltp, image_base_path_mode,
-                                            polygon=polygon)
+        seg_res = gen.parse_seg_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+                                            image_base_path_mode, polygon=polygon)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
             image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time = seg_res
+            image_base_path, method, creation_time, modification_time, name = seg_res
 
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
@@ -1469,7 +1477,8 @@ class SqliteDltpGenerator:
             gen.batch_inserttable_image_custom_data(parse_parent_dltp)
         else:
             # for table project
-            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time)
+            gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
+                                          name)
 
         gen.close_database()
 
