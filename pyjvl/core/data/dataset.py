@@ -528,7 +528,7 @@ class ObjDetectionDataset(BaseDataset):
 class ObjDetectionOrientedDataset(BaseDataset):
     info_class = ObjDetectionOrientedLabelInfo
 
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
 
@@ -542,7 +542,7 @@ class ObjDetectionOrientedDataset(BaseDataset):
 class InstanceSegmDataset(BaseDataset):
     info_class = InstanceSegmLabelInfo
 
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = InstanceSegmLabelInfoList(self.infos)
 
@@ -556,7 +556,7 @@ class InstanceSegmDataset(BaseDataset):
 class SemanticSegmDataset(BaseDataset):
     info_class = SemanticSegmLabelInfo
 
-    def __init__(self, imgs, infos, color_mode=None):
+    def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = SemanticSegmLabelInfoList(self.infos)
 
