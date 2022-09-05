@@ -417,7 +417,7 @@ class BaseLabelInfoList(list):
         label_set = sorted(list(set(self.labels())))
         if 'backgroud' in label_set:
             label_set.remove('backgroud')
-            label_set.insert(0, 'backgroud')
+        label_set.insert(0, 'backgroud')
         return label_set
 
     def is_multi_label(self):
@@ -544,6 +544,13 @@ class ClassificationLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([ClassificationLabelInfo(info) for info in info_list])
 
+    def labelset(self):
+        label_set = sorted(list(set(self.labels())))
+        if 'backgroud' in label_set:
+            label_set.remove('backgroud')
+            label_set.insert(0, 'backgroud')
+        return label_set
+
     def is_multi_label(self):
         for info in self:
             if len(info['labels']) > 1:
@@ -629,13 +636,6 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
             if info['labels']:
                 labels += info['labels']
         return labels
-
-    def labelset(self):
-        label_set = sorted(list(set(self.labels())))
-        if 'backgroud' in label_set:
-            label_set.remove('backgroud')
-        label_set.insert(0, 'backgroud')
-        return label_set
 
     def nms(self, iou_threshold=0.5):
         return SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])
