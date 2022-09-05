@@ -159,7 +159,6 @@ class BaseDataset:
             data.imgs = list(imgs)
             data.infos = self.infos.__class__(infos)
         except ValueError:
-            print('The number of items after filter is 0!')
             data.imgs.clear()
             data.infos.clear()
         return data
@@ -173,7 +172,10 @@ class BaseDataset:
         '''
         assert split_type in ['train', 'val', 'test']
 
-        return self.filter_by_func(lambda _, info: info.split_type == split_type)
+        data = self.filter_by_func(lambda _, info: info.split_type == split_type)
+        if len(data) == 0:
+            print(f'{split_type} dataset is empty!')
+        return data
 
     def find_idxs(self, func):
         ''' Find the image index by a custom function
