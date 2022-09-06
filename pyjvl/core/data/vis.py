@@ -16,18 +16,10 @@ from bokeh.io import output_notebook
 from bokeh.resources import INLINE
 from bokeh.models.callbacks import CustomJS
 from ..utilities.image import get_img_shape
+from ..utilities.color import pick_color
 from .label_info import *
 output_notebook(INLINE)
 
-
-COLOR_MAP = [
-    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b",
-    "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#aec7e8", "#ffbb78",
-    "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#c7c7c7",
-    "#dbdb8d", "#9edae5", "#000000"]
-
-def _pick_color(i):
-    return COLOR_MAP[i%len(COLOR_MAP)]
 
 def _img_tensor_to_img(img_t):
     if img_t.dtype == torch.float32:
@@ -51,7 +43,7 @@ def _draw_classification_label_info_on_figure(fig, info, labelset):
     text = info['labels']
     x = [0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
-    color = [_pick_color(labelset.index(l)) for l in text]
+    color = [pick_color(labelset.index(l)) for l in text]
     data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
     fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
@@ -59,7 +51,7 @@ def _draw_classification_label_info_on_figure(fig, info, labelset):
 
 def _draw_objdetection_label_info_on_figure(fig, info, labelset):
     text = info['labels']
-    color = [_pick_color(labelset.index(l)) for l in text]
+    color = [pick_color(labelset.index(l)) for l in text]
     tx, ty, x, y, w, h = [], [], [], [], [], []
     for box in info['boxes']:
         _l,_t,_r,_b = box.cpu().numpy()
@@ -78,7 +70,7 @@ def _draw_objdetection_label_info_on_figure(fig, info, labelset):
 
 def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset):
     text = info['labels']
-    color = [_pick_color(labelset.index(l)) for l in text]
+    color = [pick_color(labelset.index(l)) for l in text]
     tx, ty, x, y, w, h, r, tr = [], [], [], [], [], [], [], []
     for rot_box in info['rot_boxes']:
         _x, _y, _w, _h, _r = rot_box.cpu().numpy()
@@ -101,7 +93,7 @@ def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset):
 
 def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
     text = info['labels']
-    color = [_pick_color(labelset.index(l)) for l in text]
+    color = [pick_color(labelset.index(l)) for l in text]
     tx, ty, x, y = [], [], [], []
     for poly in info['polygons']:
         poly = np.array(poly)
@@ -118,7 +110,7 @@ def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
 
 def _draw_semanticseg_label_info_on_figure(fig, info, labelset):
     text = list(set(info['labels']))
-    text_color = [_pick_color(labelset.index(l)) for l in text]
+    text_color = [pick_color(labelset.index(l)) for l in text]
     x = [0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
     text_data = ColumnDataSource(dict(x=x, y=y, color=text_color, text=text))
