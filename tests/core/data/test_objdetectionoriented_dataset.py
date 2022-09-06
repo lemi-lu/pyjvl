@@ -33,3 +33,10 @@ def test_objdetectionoriented_dataset_to_dltp(data_dir, tmp_path):
     ObjDetectionOrientedDataset(dataset.imgs, dataset.infos).to_dltp(
         path=tmp_path / 'Example_ObjDetection_Oriented_Screws_gen3.dltp',
         image_base_path_mode=3)
+
+    # Tests the new split_type attribute function
+    new_path = tmp_path / 'Example_ObjDetection_Oriented_Screws_gen4.dltp'
+    ObjDetectionOrientedDataset(dataset.imgs, dataset.infos).to_dltp(new_path)
+    new_dataset = ObjDetectionOrientedDataset.from_dltp(new_path)
+    assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
+    assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type

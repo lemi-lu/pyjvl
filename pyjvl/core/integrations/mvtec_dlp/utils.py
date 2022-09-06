@@ -308,16 +308,16 @@ class SqliteDltpParsing:
 
         all_labels = [labelclasses_id2name[i] for i in labelclass_id]
         all_imgs_id = db_data['images']['id']
-        image_splits_mapping = db_data['image_splits_mapping']['type']
+        image_splits_mapping_type = db_data['image_splits_mapping']['type']
+        image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
         infos = []
         for idx in range(len(all_imgs_id)):
             single_img_info = {}
             single_img_info['labels'] = [all_labels[idx]]
-            if len(db_data['image_splits_mapping']['type']) > 0:
+            if len(image_splits_mapping_type) > 0 and all_imgs_id[idx] in image_splits_mapping_iid:
                 single_img_info = ClassificationLabelInfo(single_img_info)
-                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
-
+                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[all_imgs_id[idx]-1]]
             infos.append(single_img_info)
 
         return imgs, infos
@@ -347,7 +347,8 @@ class SqliteDltpParsing:
         all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
         all_bboxes = db_data['labels']['region']
         labels_img_id_list = db_data['labels']['image_id']
-        image_splits_mapping = db_data['image_splits_mapping']['type']
+        image_splits_mapping_type = db_data['image_splits_mapping']['type']
+        image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
         tmp_imgs_infos = {}
         for key in imgs_id_list:
@@ -357,7 +358,6 @@ class SqliteDltpParsing:
                 tmp_imgs_infos[key]['boxes'] = []
             else:
                 tmp_imgs_infos[key]['rot_boxes'] = []
-            tmp_imgs_infos[key]['image_splits_type'] = []
 
         for idx, img_id in enumerate(labels_img_id_list):
             # determine if the picture has a label
@@ -367,16 +367,9 @@ class SqliteDltpParsing:
                     # convert region bytes to float
                     convert_label = obj_from_region_blob(all_bboxes[idx])
                     tmp_imgs_infos[img_id]['boxes'].append(convert_label['box'])
-                    if len(db_data['image_splits_mapping']['type']) > 0:
-                        tmp_imgs_infos = ObjDetectionLabelInfo(tmp_imgs_infos)
-                        tmp_imgs_infos.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
                 else:
                     convert_label = obj_from_region_blob(all_bboxes[idx])
                     tmp_imgs_infos[img_id]['rot_boxes'].append(convert_label['rot_box'])
-
-                    if len(db_data['image_splits_mapping']['type']) > 0:
-                        tmp_imgs_infos = ObjDetectionOrientedLabelInfo(tmp_imgs_infos)
-                        tmp_imgs_infos.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
             else:
                 tmp_imgs_infos[img_id]['labels'].append('')
                 if not rotate:
@@ -390,9 +383,16 @@ class SqliteDltpParsing:
             single_img_info['labels'] = tmp_imgs_infos[key]['labels']
             if not rotate:
                 single_img_info['boxes'] = tmp_imgs_infos[key]['boxes']
+                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
+                    single_img_info = ObjDetectionLabelInfo(single_img_info)
+                    iid_index = image_splits_mapping_iid.index(key)
+                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             else:
                 single_img_info['rot_boxes'] = tmp_imgs_infos[key]['rot_boxes']
-
+                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
+                    single_img_info = ObjDetectionOrientedLabelInfo(single_img_info)
+                    iid_index = image_splits_mapping_iid.index(key)
+                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             infos.append(single_img_info)
 
         return imgs, infos
@@ -422,7 +422,8 @@ class SqliteDltpParsing:
         all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
         all_region = db_data['labels']['region']
         labels_img_id_list = db_data['labels']['image_id']
-        image_splits_mapping = db_data['image_splits_mapping']['type']
+        image_splits_mapping_type = db_data['image_splits_mapping']['type']
+        image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
         tmp_imgs_infos = {}
         for key in imgs_id_list:
@@ -432,7 +433,6 @@ class SqliteDltpParsing:
                 tmp_imgs_infos[key]['regions'] = []
             else:
                 tmp_imgs_infos[key]['polygons'] = []
-            tmp_imgs_infos[key]['image_splits_type'] = []
 
         for idx, img_id in enumerate(labels_img_id_list):
             # Determine if the picture has a label
@@ -442,19 +442,10 @@ class SqliteDltpParsing:
                     # convert region bytes to float
                     convert_label = obj_from_region_blob(all_region[idx])['mask']
                     tmp_imgs_infos[img_id]['regions'].append(convert_label)
-
-                    if len(db_data['image_splits_mapping']['type']) > 0:
-                        tmp_imgs_infos = SemanticSegmLabelInfo(tmp_imgs_infos)
-                        tmp_imgs_infos.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
-
                 else:
                     # convert region bytes to float
                     convert_label = obj_from_region_blob(all_region[idx])['poly']
                     tmp_imgs_infos[img_id]['polygons'].append(convert_label)
-
-                    if len(db_data['image_splits_mapping']['type']) > 0:
-                        tmp_imgs_infos = InstanceSegmLabelInfo(tmp_imgs_infos)
-                        tmp_imgs_infos.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping[idx]]
             else:
                 tmp_imgs_infos[img_id]['labels'].append('')
                 if not polygon:
@@ -468,9 +459,16 @@ class SqliteDltpParsing:
             single_img_info['labels'] = tmp_imgs_infos[key]['labels']
             if not polygon:
                 single_img_info['regions'] = tmp_imgs_infos[key]['regions']
+                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
+                    single_img_info = SemanticSegmLabelInfo(single_img_info)
+                    iid_index = image_splits_mapping_iid.index(key)
+                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             else:
                 single_img_info['polygons'] = tmp_imgs_infos[key]['polygons']
-
+                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
+                    single_img_info = InstanceSegmLabelInfo(single_img_info)
+                    iid_index = image_splits_mapping_iid.index(key)
+                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             infos.append(single_img_info)
 
         return imgs, infos
@@ -1168,10 +1166,9 @@ class SqliteDltpGenerator:
         image_splits_mapping_type = []
         image_labels_labelclas_id = []
         for info in infos:
+            image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[info.split_type])
             for idx in range(len(info['labels'])):
                 image_labels_labelclas_id.append(imageid_labelclassesid_map[info['labels'][idx]])
-                cls_info = ClassificationLabelInfo(info)
-                image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[cls_info.split_type])
 
         creation_time = int(time.time())
         modification_time = int(time.time())
@@ -1304,6 +1301,7 @@ class SqliteDltpGenerator:
         labels_region = []
         labels_img_id = []
         for pid_idx, info in enumerate(infos):
+            image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[info.split_type])
             for idx, label in enumerate(info['labels']):
                 if label != '':
                     labels_img_id.append(images_pid[pid_idx])
@@ -1315,9 +1313,6 @@ class SqliteDltpGenerator:
                         obj_region['box'] = region
                         blob_region = obj_to_region_blob(obj_region)
                         labels_region.append(blob_region)
-                        det_info = ObjDetectionLabelInfo(info)
-                        image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[det_info.split_type])
-
             else:
                 for region in info['rot_boxes']:
                     if region != '':
@@ -1325,8 +1320,6 @@ class SqliteDltpGenerator:
                         obj_region['rot_box'] = region
                         blob_region = obj_to_region_blob(obj_region)
                         labels_region.append(blob_region)
-                        det_info = ObjDetectionOrientedLabelInfo(info)
-                        image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[det_info.split_type])
 
         creation_time = int(time.time())
         modification_time = int(time.time())
@@ -1361,7 +1354,7 @@ class SqliteDltpGenerator:
         # for table labelclasses
         gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
         # for table image splits mapping
-        gen.batch_inserttable_image_splits_mapping_type(labels_img_id, image_splits_mapping_type, parse_parent_dltp)
+        gen.batch_inserttable_image_splits_mapping_type(images_pid, image_splits_mapping_type, parse_parent_dltp)
         # for table image splits
         gen.batch_inserttable_image_splits(image_splits_mapping_type, parse_parent_dltp)
 
@@ -1466,6 +1459,7 @@ class SqliteDltpGenerator:
         labels_region = []
         labels_img_id = []
         for pid_idx, info in enumerate(infos):
+            image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[info.split_type])
             for idx, label in enumerate(info['labels']):
                 if label != '':
                     labels_img_id.append(images_pid[pid_idx])
@@ -1477,9 +1471,6 @@ class SqliteDltpGenerator:
                         seg_region['mask'] = region
                         blob_region = obj_to_region_blob(seg_region)
                         labels_region.append(blob_region)
-                        seg_info = SemanticSegmLabelInfo(info)
-                        image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[seg_info.split_type])
-
             else:
                 for region in info['polygons']:
                     if region != '':
@@ -1487,8 +1478,7 @@ class SqliteDltpGenerator:
                         seg_region['poly'] = region
                         blob_region = obj_to_region_blob(seg_region)
                         labels_region.append(blob_region)
-                        seg_info = InstanceSegmLabelInfo(info)
-                        image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[seg_info.split_type])
+
 
         creation_time = int(time.time())
         modification_time = int(time.time())
@@ -1502,8 +1492,8 @@ class SqliteDltpGenerator:
                 name = "Instance_Segmentation_" + name_desc
 
         return images_pid, images_url, images_extra_data, labels_img_id, labels_labelclass_id, labels_region, \
-               image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-               image_base_path, method, creation_time, modification_time, name
+            image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
+            image_base_path, method, creation_time, modification_time, name
 
     def save_seg_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
         gen = SqliteDltpGenerator(save_dltp_path)
@@ -1523,7 +1513,7 @@ class SqliteDltpGenerator:
         # for table labelclasses
         gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
         # for table image splits mapping
-        gen.batch_inserttable_image_splits_mapping_type(labels_img_id, image_splits_mapping_type, parse_parent_dltp)
+        gen.batch_inserttable_image_splits_mapping_type(images_pid, image_splits_mapping_type, parse_parent_dltp)
         # for table image splits
         gen.batch_inserttable_image_splits(image_splits_mapping_type, parse_parent_dltp)
 
