@@ -258,7 +258,6 @@ class BaseDataset:
         info_list_class = self.infos.__class__
         info_list = [func(img) for img in self.imgs]
         self.infos = info_list_class(info_list)
-        self.update_infos_image_size()
         return self
 
     @classmethod
@@ -445,6 +444,7 @@ class ClassificationDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ClassificationLabelInfoList(self.infos)
+        self.update_infos_image_size()
 
     @classmethod
     def from_folders(cls, folders, label_level=-1, split_level=None, recurse=True, followlinks=True):
@@ -501,6 +501,7 @@ class ObjDetectionDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionLabelInfoList(self.infos)
+        self.update_infos_image_size()
 
     def _do_imgaug_tfm(self, img, info, tfm):
         import imgaug
@@ -554,6 +555,7 @@ class ObjDetectionOrientedDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
+        self.update_infos_image_size()
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -575,6 +577,7 @@ class InstanceSegmDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = InstanceSegmLabelInfoList(self.infos)
+        self.update_infos_image_size()
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
@@ -596,6 +599,7 @@ class SemanticSegmDataset(BaseDataset):
     def __init__(self, imgs, infos=None, color_mode=None):
         super().__init__(imgs, infos, color_mode)
         self.infos = SemanticSegmLabelInfoList(self.infos)
+        self.update_infos_image_size()
 
     def _do_imgaug_tfm(self, img, info, tfm):
         raise NotImplementedError
