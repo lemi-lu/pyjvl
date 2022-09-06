@@ -41,6 +41,7 @@ class DefaultDataModule(pl.LightningDataModule):
         self.val_collate_fn = _get_collate_fn_with_tfm(val_batch_tfm)
         self._kwargs = kwargs
 
+        self.dataset.update_infos_image_size()
         self.train_dataset = self.dataset.filter_by_split_type('train')
         self.val_dataset = self.dataset.filter_by_split_type('val')
         self.test_dataset = self.dataset.filter_by_split_type('test')
