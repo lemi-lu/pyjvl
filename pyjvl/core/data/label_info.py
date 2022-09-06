@@ -280,6 +280,8 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
 
 class InstanceSegmLabelInfo(BaseLabelInfo):
     '''
+    InstanceSegm Label info for single image
+
     info['labels']:    ['apple',                'pear',                  ...]
     info['polygons']:  [[(x1,y1),(x2,y2), ...], [(x1,y1), (x2,y2), ...], ...]
                     x,y: is pixel coordinates
@@ -360,6 +362,8 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
 
 class SemanticSegmLabelInfo(BaseLabelInfo):
     '''
+    SemanticSegm Label info for single image
+
     info['labels']:  ['apple',          'pear',           ...]
     info['regions']: [[[xs,xe,y], ...], [[xs,xe,y], ...], ...]
                     xs,xe,y: is pixel coordinates of x-start/x-end/y
@@ -394,9 +398,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info = super().from_sample(sample, labelset)
         mask = sample.ground_truth.mask
         info = cls(info)
-        labels, regions = info.from_mask(mask, labelset)
-        info['labels'] = labels
-        info['regions'] = regions
+        info = info.from_mask(mask, labelset)
         return info
 
     def to_sample(self, img_path, labelset=None):
@@ -412,11 +414,16 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         sample['ground_truth'] = label
         return sample
 
-    def to_mask(self, labelset):
+    def to_mask(self, labelset, mask_size=None):
         '''
         get mask from info and labelset
+
+        mask (np.ndarray, np.uint16): (H, W)
+        mask_size (H, W)
         '''
-        mask = np.zeros((self.image_size[0], self.image_size[1]))
+        if mask_size is None:
+            mask_size = (self.image_size[0], self.image_size[1])
+        mask = np.zeros(mask_size, dtype=np.uint16)
         for label, region in zip(self['labels'], self['regions']):
             temp_mask = rle_to_mask(region, self.image_size)
             reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
@@ -426,11 +433,13 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
     def from_mask(self, mask, labelset):
         '''
+        mask (np.ndarray, np.uint16): (H, W)
         get info from mask and labelset
         '''
         labels = []
         regions = []
-        for i in range(len(labelset)):
+        info = deepcopy(self)
+        for i in range(1, len(labelset)):
             if i in mask:
                 label = labelset[i]
                 temp_mask = mask.copy()
@@ -438,7 +447,9 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
                 region = mask_to_rle(temp_mask)
                 labels.append(label)
                 regions.append(region)
-        return labels, regions
+        info['labels'] = labels
+        info['regions'] = regions
+        return info
 
     def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
@@ -598,6 +609,8 @@ class BaseLabelInfoList(list):
 
 
 class ClassificationLabelInfoList(BaseLabelInfoList):
+    ''' Classification infos for ClassificationDataset
+    '''
     def __init__(self, info_list):
         super().__init__([ClassificationLabelInfo(info) for info in info_list])
 
@@ -615,6 +628,8 @@ class ClassificationLabelInfoList(BaseLabelInfoList):
         return False
 
 class ObjDetectionLabelInfoList(BaseLabelInfoList):
+    ''' ObjDetection infos for ObjDetectionDataset
+    '''
     def __init__(self, info_list):
         super().__init__([ObjDetectionLabelInfo(info) for info in info_list])
 
@@ -638,6 +653,8 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
 
 
 class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
+    ''' ObjDetectionOriented infos for ObjDetectionOrientedDataset
+    '''
     def __init__(self, info_list):
         super().__init__([ObjDetectionOrientedLabelInfo(info) for info in info_list])
 
@@ -661,6 +678,8 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
 
 
 class InstanceSegmLabelInfoList(BaseLabelInfoList):
+    ''' InstanceSegm infos for InstanceSegmDataset
+    '''
     def __init__(self, info_list):
         super().__init__([InstanceSegmLabelInfo(info) for info in info_list])
 
@@ -684,6 +703,8 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
 
 
 class SemanticSegmLabelInfoList(BaseLabelInfoList):
+    ''' SemanticSegm infos for SemanticSegmDataset
+    '''
     def __init__(self, info_list):
         super().__init__([SemanticSegmLabelInfo(info) for info in info_list])
 

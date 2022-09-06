@@ -308,23 +308,62 @@ class BaseDataset:
                                  train_batch_sampler=train_batch_sampler,
                                  train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
 
-    def set_numpy_tfms(self, train_tfms, val_tfms):
+    def set_numpy_tfms(self, train_tfms, val_tfms='same_as_train'):
         '''
         set tfms for numpy format
+
+        tfms can be single tfm or list of tfm.
+
+        supported tfm format:
+            - callable: custom img and info transform
+                    eg:  def resize(img, info):
+                            img = cv2.resize(img, (256, 256))
+                            # info = resize_info_by_your_self(info)
+                            return img, info
+                        tfms = [resize]
+            - imgaug.augmenters: auto transform img and info
+                    eg: import imgaug.augmenters as iaa
+                        tfms = [iaa.Reisze((256, 256))]
+            - albumentations.augmentations: auto transform img and info
+                    eg: import albumentations as A
+                        tfms = [A.Resize(256, 256)]
         '''
         # TODO: tfms vality check
+        # if only single tfm, auto convert to tfms
+        if not isinstance(train_tfms, (list, tuple)):
+            train_tfms = [train_tfms]
         self.train_numpy_tfms = train_tfms
+
+        if isinstance(val_tfms, str) and val_tfms == 'same_as_train':
+            val_tfms = train_tfms
+        if not isinstance(val_tfms, (list, tuple)):
+            val_tfms = [val_tfms]
         self.val_numpy_tfms = val_tfms
 
     def get_numpy_tfms(self):
         return (self.train_numpy_tfms, self.val_numpy_tfms)
 
-    def set_tensor_tfms(self, train_tfms, val_tfms):
+    def set_tensor_tfms(self, train_tfms, val_tfms='same_as_train'):
         '''
         set tfms for pytorch tensor format
+
+        supported tfm format:
+            - callable: custom img and info transform
+                    eg:  def resize(img_t, info_t):
+                            # img_t = resize_img_t_by_your_self(img_t)
+                            # info_t = resize_info_by_your_self(info)
+                            return img_t, info_t
+                        tfms = [resize]
         '''
         # TODO: tfms vality check
+        if not isinstance(train_tfms, (list, tuple)):
+            train_tfms = [train_tfms]
         self.train_tensor_tfms = train_tfms
+
+        if isinstance(val_tfms, str) and val_tfms == 'same_as_train':
+            val_tfms = train_tfms
+        if not isinstance(val_tfms, (list, tuple)):
+            val_tfms = [val_tfms]
         self.val_tensor_tfms = val_tfms
 
     def get_tensor_tfms(self):
@@ -602,10 +641,25 @@ class SemanticSegmDataset(BaseDataset):
         self.update_infos_image_size()
 
     def _do_imgaug_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        from imgaug.augmentables.segmaps import SegmentationMapsOnImage
+        img_h, img_w = img.shape[:2]
+        labelset = self.labelset()
+        mask = info.to_mask(labelset, (img_h, img_w))
+        segmap = SegmentationMapsOnImage(mask, shape=mask.shape)
+        img, segmap_aug = tfm(image=img, segmentation_maps=segmap)
+        mask = segmap_aug.get_arr()
+        info = info.from_mask(mask, labelset)
+        return img, info
 
     def _do_albumentations_tfm(self, img, info, tfm):
-        raise NotImplementedError
+        labelset = self.labelset()
+        img_h, img_w = img.shape[:2]
+        mask = info.to_mask(labelset, (img_h, img_w))
+        transformed = tfm(image=img, mask=mask)
+        img = transformed['image']
+        mask = transformed['mask']
+        info = info.from_mask(mask, labelset)
+        return img, info
 
     def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)
