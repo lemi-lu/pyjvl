@@ -339,7 +339,7 @@ class SqliteDltpParsing:
         labelclasses_name = db_data['labelclasses']['name']
         labelclasses_id = db_data['labelclasses']['id']
         labels_labelclass_id = db_data['labels']['labelclass_id']
-        labelclass_id2name ={}
+        labelclass_id2name = {}
         for idx in range(len(labelclasses_id)):
             lcid = labelclasses_id[idx]
             labelclass_id2name[lcid] = labelclasses_name[idx]
@@ -1101,6 +1101,11 @@ class SqliteDltpGenerator:
                 images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
                 path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
                 image_base_path = Path(imgs_common_path).relative_to(path_common_path)
+                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
+                add_prefix = '..'
+                for _ in range(delete_length):
+                    image_base_path = add_prefix / image_base_path
+                image_base_path = str(image_base_path).replace('\\', '/')
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
@@ -1229,6 +1234,11 @@ class SqliteDltpGenerator:
                 images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
                 path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
                 image_base_path = Path(imgs_common_path).relative_to(path_common_path)
+                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
+                add_prefix = '..'
+                for _ in range(delete_length):
+                    image_base_path = add_prefix / image_base_path
+                image_base_path = str(image_base_path).replace('\\', '/')
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
@@ -1380,6 +1390,11 @@ class SqliteDltpGenerator:
                 images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
                 path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
                 image_base_path = Path(imgs_common_path).relative_to(path_common_path)
+                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
+                add_prefix = '..'
+                for _ in range(delete_length):
+                    image_base_path = add_prefix / image_base_path
+                image_base_path = str(image_base_path).replace('\\', '/')
             elif image_base_path_mode == 2:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = ''
