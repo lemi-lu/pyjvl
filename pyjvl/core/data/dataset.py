@@ -15,7 +15,7 @@ __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
 
 class BaseDataset:
     '''
-    Dataset management class for all task types.
+    Base Dataset management class for all task types.
     (classification, obj_detection, obj_detection_oriented,
     instance_segmentation, semantic_segmentation).
     '''
@@ -433,6 +433,13 @@ class BaseDataset:
 
 
 class ClassificationDataset(BaseDataset):
+    '''
+    Classification Dataset management class
+
+    eg:
+        data = ClassificationDataset.from_dltp('/path/of/classification_dataset.dltp')
+        dm = data.to_data_module()
+    '''
     info_class = ClassificationLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):
@@ -482,6 +489,13 @@ class ClassificationDataset(BaseDataset):
 
 
 class ObjDetectionDataset(BaseDataset):
+    '''
+    ObjDetection Dataset management class
+
+    eg:
+        data = ObjDetectionDataset.from_dltp('/path/of/ObjDetection_dataset.dltp')
+        dm = data.to_data_module()
+    '''
     info_class = ObjDetectionLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):
@@ -528,6 +542,13 @@ class ObjDetectionDataset(BaseDataset):
 
 
 class ObjDetectionOrientedDataset(BaseDataset):
+    '''
+    ObjDetectionOriented Dataset management class
+
+    eg:
+        data = ObjDetectionOrientedDataset.from_dltp('/path/of/ObjDetectionOriented_dataset.dltp')
+        dm = data.to_data_module()
+    '''
     info_class = ObjDetectionOrientedLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):
@@ -542,6 +563,13 @@ class ObjDetectionOrientedDataset(BaseDataset):
 
 
 class InstanceSegmDataset(BaseDataset):
+    '''
+    InstanceSegmentation Dataset management class
+
+    eg:
+        data = InstanceSegmDataset.from_dltp('/path/of/instancesegm_dataset.dltp')
+        dm = data.to_data_module()
+    '''
     info_class = InstanceSegmLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):
@@ -556,6 +584,13 @@ class InstanceSegmDataset(BaseDataset):
 
 
 class SemanticSegmDataset(BaseDataset):
+    '''
+    SemanticSegmentation Dataset management class
+
+    eg:
+        data = SemanticSegmDataset.from_dltp('/path/of/semanticsegm_dataset.dltp')
+        dm = data.to_data_module()
+    '''
     info_class = SemanticSegmLabelInfo
 
     def __init__(self, imgs, infos=None, color_mode=None):

@@ -16,6 +16,11 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
 
 
 class BaseLabelInfo(dict):
+    ''' Base Label info for single image
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         if info is not None:
             super().__init__(info)
@@ -54,10 +59,17 @@ class BaseLabelInfo(dict):
 
 
 class ClassificationLabelInfo(BaseLabelInfo):
-    """
-    labels: ['A']
-    """
+    '''
+    Classification Label info for single image
 
+    info['labels']: ['apple']         for single label classification
+    info['labels']: ['apple', 'pear'] for multi label classification
+
+    info['confidence']: [0.8]         predict confidence
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -92,16 +104,23 @@ class ClassificationLabelInfo(BaseLabelInfo):
 
 class ObjDetectionLabelInfo(BaseLabelInfo):
     '''
-        labels: ['A', 'B', 'A', ...]
-        boxes: [[l,t,r,b], [l,t,r,b], ...]
-    '''
+    ObjDetection Label info for single image
 
+    info['labels']: ['apple',   'pear',    ...]
+    info['boxes']:  [[l,t,r,b], [l,t,r,b], ...]
+                    l,t,r,b: is pixel coordinates of left/top/right/bottom
+
+    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
-            self.labels = []
+            self['labels'] = []
         if 'boxes' not in self:
-            self.boxes = []
+            self['boxes'] = []
 
     def boxes(self):
         return self['boxes']
@@ -166,16 +185,34 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
 
 class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     '''
-        labels: ['A', 'B', 'A', ...]
-        rot_boxes: [[x,y,w,h,r], [x,y,w,h,r], ...]
-    '''
+    ObjDetectionOriented Label info for single image
 
+    info['labels']:    ['apple',     'pear',      ...]
+    info['rot_boxes']: [[x,y,w,h,r], [x,y,w,h,r], ...]
+                    x,y,w,h: is pixel coordinates of center-x, center-y, width, height
+                    r: is degree
+
+                 (90 deg)
+          (135 deg) | (45 deg)
+                \   |  /
+                 \  | /
+        (180 deg)---|----> x (0 deg)
+                  / | \
+                 /  |  \
+          (-135 deg)|  (-45 deg)
+                (-90 deg)
+
+    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
-            self.labels = []
+            self['labels'] = []
         if 'rot_boxes' not in self:
-            self.rot_bboxes = []
+            self['rot_boxes'] = []
 
     @classmethod
     def from_sample(cls, sample, labelset=None):
@@ -243,16 +280,21 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
 
 class InstanceSegmLabelInfo(BaseLabelInfo):
     '''
-        labels: ['A', 'B', 'A', ...]
-        polygons: [[(x1,y1),(x2,y2), ...], ...[(x1,y1), (x2,y2), ...]]
-    '''
+    info['labels']:    ['apple',                'pear',                  ...]
+    info['polygons']:  [[(x1,y1),(x2,y2), ...], [(x1,y1), (x2,y2), ...], ...]
+                    x,y: is pixel coordinates
 
+    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
-            self.labels = []
+            self['labels'] = []
         if 'polygons' not in self:
-            self.polygons = []
+            self['polygons'] = []
 
     @classmethod
     def from_sample(cls, sample, labelset=None):
@@ -318,16 +360,31 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
 
 class SemanticSegmLabelInfo(BaseLabelInfo):
     '''
-        labels: ['A', 'B', ...]
-        regions: [[[xs,xe,y], ...], ...]
-    '''
+    info['labels']:  ['apple',          'pear',           ...]
+    info['regions']: [[[xs,xe,y], ...], [[xs,xe,y], ...], ...]
+                    xs,xe,y: is pixel coordinates of x-start/x-end/y
+            eg:
 
+                  (Width=6)
+                   012345      region is: xs, xe, y
+                   ------               [ |   |   |
+                 0|   ** | ------------> [3,  4,  0],
+      (Height=4) 1| ***  | ------------> [1,  3,  1],
+                 2|***   | ------------> [0,  2,  2]
+                 3|      |
+                   ------               ]
+
+    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+
+    info.split_type is one of ['train', 'val', 'test']
+    info.image_size is (H, W) or (H, W, C)
+    '''
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
-            self.labels = []
+            self['labels'] = []
         if 'regions' not in self:
-            self.regions = None
+            self['regions'] = []
 
     @classmethod
     def from_sample(cls, sample, labelset=None):
