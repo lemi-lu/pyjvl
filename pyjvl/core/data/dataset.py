@@ -549,16 +549,16 @@ class ObjDetectionDataset(BaseDataset):
         tfm = tfm.to_deterministic()
         img = tfm.augment_images([img])[0]
         if info['labels']:
-            xyxy_arr = np.array([box for box in info['bboxes']], dtype=np.float32)
+            xyxy_arr = np.array([box for box in info['boxes']], dtype=np.float32)
             bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
             bbs = tfm.augment_bounding_boxes([bbs])[0]
             bbs_keep = bbs.remove_out_of_image_fraction(0.5)
             valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
             bbs_keep = bbs_keep.clip_out_of_image()
             xyxy_arr = bbs_keep.to_xyxy_array(dtype=np.float32)
-            info['bboxes'] = xyxy_arr.tolist()
+            info['boxes'] = xyxy_arr.tolist()
             for k, v in info.items():
-                if k != 'bboxes':
+                if k != 'boxes':
                     info[k] = [v[i] for i in valid_mask]
         return img, info
 
@@ -568,7 +568,8 @@ class ObjDetectionDataset(BaseDataset):
             tfm = tfm.transforms
         else:
             tfm = [tfm]
-        info_fields = [k for k in info.keys() if k != 'bboxes']
+        info_fields = [k for k in info.keys() if k != 'boxes']
+        info['bboxes'] = info['boxes']
         tfm = A.Compose(tfm, bbox_params=A.BboxParams('pascal_voc',
                                                       label_fields=info_fields))
         result = tfm(image=img, **info)
@@ -577,7 +578,8 @@ class ObjDetectionDataset(BaseDataset):
             if k != 'image':
                 info[k] = v
 
-        info['bboxes'] = [list(box) for box in info['bboxes']]
+        info['boxes'] = [list(box) for box in info['bboxes']]
+        info.pop('bboxes')
         return img, info
 
 
