@@ -1,0 +1,251 @@
+'''
+Copyright (C) 2022 JABIL
+
+'''
+
+__all__ = ['SingleClassificationEval', 'MultiClassificationEval', 'ObjDetectionEval', 'ObjDetectionOrientedEval',
+           'InstanceSegmEval', 'SemanticSegmEval']
+
+from .utils import *
+from IPython.display import display
+import pandas as pd
+import numpy as np
+from copy import deepcopy
+
+
+class BaseEval:
+    def __init__(self, dataset):
+        from ..integrations.fiftyone.utils import get_session
+        if dataset.predict_infos is None:
+            raise ValueError('The predict information does not exist. Perform the predict first!')
+        self.dataset = dataset
+        self.session = get_session()
+        labelset = deepcopy(dataset.labelset())
+        if 'background' in labelset:
+            labelset.remove('background')
+        self.labelset = labelset
+
+    def _get_field_dataset(self, field='test', confidence=None):
+        '''
+        return dataset_view
+        '''
+        from fiftyone import ViewField as FF
+        if field == 'all':
+            dataset_view = self.dataset.to_fiftyone().match_tags(["train", 'val', 'test'])
+        elif field == 'train':
+            dataset_view = self.dataset.to_fiftyone().match_tags("train")
+        elif field == 'val':
+            dataset_view = self.dataset.to_fiftyone().match_tags("val")
+        else:
+            dataset_view = self.dataset.to_fiftyone().match_tags("test")
+        if confidence is not None:
+            dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence)
+        self.session.view = dataset_view
+        return dataset_view
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        raise NotImplementedError
+
+    def _eval(self, fields='test', confidence=None, iou=0.5):
+        '''
+        get eval result
+        '''
+        dataset_view = self._get_field_dataset(fields, confidence)
+        results = self._get_eval_result(dataset_view, iou)
+        return results
+
+    def get_table_result(self, fields='test', confidence=None, iou=0.5):
+        '''
+        show_table_rusult from result
+        '''
+        results = self._eval(fields, confidence, iou)
+        report = results.report()
+        pd_data = pd.DataFrame.from_dict(report).T
+        return pd_data
+
+    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+        '''
+        show_confusion_matrix from result
+        '''
+        results = self._eval(fields, confidence, iou)
+        plot = results.plot_confusion_matrix()
+        plot.show()
+        self.session.plots.attach(plot)
+
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5):
+        '''
+        show_confusion_matrix from result
+        '''
+        if classes is None:
+            classes = self.dataset.labelset()
+            if 'background' in classes:
+                classes.remove('background')
+        results = self._eval(fields, iou=iou)
+        print('mAP:', results.mAP())
+        plot = results.plot_pr_curves(classes=classes)
+        plot.show()
+
+    def sort_by(self, key='eval_tp', reverse=True):
+        self.session.view = self.session.view.sort_by(key, reverse=reverse)
+
+
+class SingleClassificationEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = dataset_view.evaluate_classifications("predictions",
+                                                        gt_field="ground_truth",
+                                                        eval_key="eval",
+                                                        method="simple",
+                                                        classes=self.labelset, )
+        self.session.refresh()
+        return results
+
+    def get_table_result(self, fields='test', confidence=None, iou=0.5):
+        '''
+        show_table_rusult from result
+        '''
+        pd_data = super().get_table_result(fields=fields, confidence=confidence)
+        pd_data.loc['accuracy', 'precision'] = ''
+        pd_data.loc['accuracy', 'recall'] = ''
+        pd_data.loc['accuracy', 'support'] = pd_data.loc['macro avg', 'support']
+        return pd_data
+
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5):
+        '''
+        show_confusion_matrix from result
+        '''
+        if classes is None:
+            classes = self.dataset.labelset()
+            if 'background' in classes:
+                classes.remove('background')
+        dataset_view = self._get_field_dataset(fields)
+        results = EvalMultiClassifications(dataset_view, 'predictions',
+                                           gt_field="ground_truth",
+                                           eval_key="eval",
+                                           method="simple",
+                                           classes=self.dataset.labelset(),
+                                           )
+        print('mAP:', results.mAP())
+        plot = results.plot_pr_curves()
+        plot.show()
+
+
+class MultiClassificationEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = EvalMultiClassifications(dataset_view, 'predictions',
+                                           gt_field="ground_truth",
+                                           eval_key="eval",
+                                           method="simple",
+                                           classes=self.labelset,
+                                           )
+        self.session.refresh()
+        return results
+
+    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+        raise KeyError('Multi classification not support confusion_matrix')
+
+
+class ObjDetectionEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = dataset_view.evaluate_detections("predictions",
+                                                   gt_field="ground_truth",
+                                                   eval_key="eval",
+                                                   iou=iou,
+                                                   compute_mAP=True,
+                                                   )
+        self.session.refresh()
+        return results
+
+
+class ObjDetectionOrientedEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = dataset_view.evaluate_detections("predictions",
+                                                   gt_field="ground_truth",
+                                                   eval_key="eval",
+                                                   iou=iou,
+                                                   compute_mAP=True,
+                                                   )
+        self.session.refresh()
+        return results
+
+
+class InstanceSegmEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = dataset_view.evaluate_detections("predictions",
+                                                   gt_field="ground_truth",
+                                                   eval_key="eval",
+                                                   iou=iou,
+                                                   compute_mAP=True,
+                                                   )
+        self.session.refresh()
+        return results
+
+
+class SemanticSegmEval(BaseEval):
+    def __init__(self, dataset):
+        super().__init__(dataset)
+
+    def _get_eval_result(self, dataset_view, iou=0.5):
+        results = dataset_view.evaluate_segmentations(
+            "predictions",
+            gt_field="ground_truth",
+            eval_key="eval_simple",
+            mask_targets=self.session.dataset.mask_targets['predictions']
+        )
+        for sample in dataset_view:
+            mask = sample.ground_truth.mask
+            mask_target = sample.predictions.mask
+            inter_sum = 0
+            union_sum = 0
+            target_area = {}
+            sum_area = mask.shape[0] * mask.shape[1]
+            for index, item in enumerate(self.dataset.labelset()):
+                if index == 0:
+                    continue
+                mask_temp = np.zeros_like(mask)
+                mask_target_temp = np.zeros_like(mask)
+                mask_temp[mask == index] = 1
+                mask_target_temp[mask_target == index] = 1
+                target_area[item] = np.sum(mask_target_temp).item() / sum_area
+                inter = mask_temp * mask_target_temp
+                union = np.sum(mask_temp + mask_target_temp - inter)
+                inter = np.sum(inter)
+                inter_sum += inter
+                union_sum += union
+            iou = (inter_sum + 1e-8) / (union_sum + 1e-8)
+            for label in self.dataset.labelset():
+                if label != 'background':
+                    sample[f'{label}_area'] = target_area[label]
+            sample['iou'] = iou
+            sample.save()
+        self.session.refresh()
+        return results
+    def get_table_result(self, fields='test', confidence=None, iou=0.5):
+        '''
+        show_table_rusult from result
+        '''
+        result = super().get_table_result(fields=fields, confidence=None, iou=iou)
+        result = add_iou_columns(self.session.view, result)
+        return result
+
+    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+        '''
+        show_confusion_matrix from result
+        '''
+        results = self._eval(fields=fields, confidence=None, iou=iou)
+        plot = results.plot_confusion_matrix()
+        plot.show()

@@ -7,6 +7,7 @@ from copy import deepcopy
 from torchvision.transforms.functional import to_tensor
 from ..utilities import *
 from .label_info import *
+from ..evaluation import *
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -37,7 +38,7 @@ class BaseDataset:
                        ObjDetectionOrientedLabelInfoList,
                        InstanceSegmLabelInfoList,
                        SemanticSegmLabelInfoList)
-
+        predict_infos: same as infos
         color_mode: one of [None, 'L', 'RGB']
         '''
         assert imgs is not None
@@ -51,6 +52,7 @@ class BaseDataset:
         if infos is None:
             infos = [None] * len(imgs)
         self.infos = infos
+        self.predict_infos = None
 
         assert len(self.imgs) == len(self.infos)
 
@@ -245,7 +247,6 @@ class BaseDataset:
                 imgs += list_imgs(path, recurse=recurse, followlinks=followlinks)
         else:
             imgs = list_imgs(folders, recurse=True, followlinks=True)
-
         return cls(imgs)
 
     def info_from_func(self, func):
@@ -270,7 +271,6 @@ class BaseDataset:
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
 
         imgs, infos = SqliteDltpParsing(path).to_dataset()
-
         return cls(imgs, infos)
 
     def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
@@ -430,15 +430,27 @@ class BaseDataset:
         '''
         from datetime import datetime
         import fiftyone as fo
+
+        now_time = datetime.now()
         if name is None:
-            now_time = datetime.now()
             name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
         dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
+
         samples = []
-        labelset = self.labelset()
-        for img_path, info in zip(self.imgs, self.infos):
-            sample = info.to_sample(img_path, labelset)
+        for dataset_name in fo.list_datasets():
+            if dataset_name.startswith('temp_') and (
+                    now_time - datetime.strptime(dataset_name[5:],
+                                                 '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
+                fo.delete_dataset(dataset_name)
+
+        if self.predict_infos is None:
+            predict_infos = [None] * len(self.infos)
+        else:
+            predict_infos = self.predict_infos
+        for img_path, info, predict_info in zip(self.imgs, self.infos, predict_infos):
+            sample = info.to_sample(img_path, self.dataset_info(), predict_info)
             samples.append(sample)
+
         dataset.add_samples(samples)
         dataset.classes = {
             "ground_truth": self.labelset(),
@@ -446,21 +458,23 @@ class BaseDataset:
         }
         return dataset
 
-    def show(self):
+    def show(self, new=False):
         from datetime import datetime
-        import fiftyone as fo
-        from ..integrations.fiftyone.utils import get_session
+        from ..integrations.fiftyone.utils import get_session, get_session_info
         session = get_session()
         now_time = datetime.now()
         name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
-        for dataset_name in fo.list_datasets():
-            if dataset_name.startswith('temp_') and (
-                    now_time - datetime.strptime(dataset_name[5:],
-                                                 '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
-                fo.delete_dataset(dataset_name)
         dataset = self.to_fiftyone(name)
         session.dataset = dataset
-        session.show()
+        if new:
+            session.show()
+        else:
+            print('''
+                    If the window is not displayed, 
+                    please click the link below to open it in a new window, 
+                    or specify new=True to display it in jupyter
+                    ''')
+            print(get_session_info())
 
     def show_dist(self):
         self.infos.show_dist()
@@ -526,6 +540,12 @@ class ClassificationDataset(BaseDataset):
         img = tfm(image=img)['image']
         return img, info
 
+    def eval(self):
+        if self.dataset_info().multi_label:
+            return MultiClassificationEval(self)
+        else:
+            return SingleClassificationEval(self)
+
 
 class ObjDetectionDataset(BaseDataset):
     '''
@@ -582,6 +602,9 @@ class ObjDetectionDataset(BaseDataset):
         info.pop('bboxes')
         return img, info
 
+    def eval(self):
+        return ObjDetectionEval(self)
+
 
 class ObjDetectionOrientedDataset(BaseDataset):
     '''
@@ -604,6 +627,9 @@ class ObjDetectionOrientedDataset(BaseDataset):
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
 
+    def eval(self):
+        return ObjDetectionOrientedEval(self)
+
 
 class InstanceSegmDataset(BaseDataset):
     '''
@@ -625,6 +651,9 @@ class InstanceSegmDataset(BaseDataset):
 
     def _do_albumentations_tfm(self, img, info, tfm):
         raise NotImplementedError
+
+    def eval(self):
+        return InstanceSegmEval(self)
 
 
 class SemanticSegmDataset(BaseDataset):
@@ -665,10 +694,12 @@ class SemanticSegmDataset(BaseDataset):
 
     def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)
-        labelset = self.labelset()
         mask_targets = {}
-        for index, item in enumerate(labelset):
+        for index, item in enumerate(self.labelset()):
             mask_targets[index] = item
         dataset.default_mask_targets = mask_targets
         dataset.mask_targets = {'ground_truth': mask_targets, 'predictions': mask_targets}
         return dataset
+
+    def eval(self):
+        return SemanticSegmEval(self)

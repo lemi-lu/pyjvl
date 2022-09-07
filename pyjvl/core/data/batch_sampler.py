@@ -76,7 +76,7 @@ class BalanceSampler(Sampler):
         for info in infos:
             labels = info['labels']
             if not labels:
-                labels = ['backgroud']
+                labels = ['background']
             sinple_img_label_set = list(set(labels))
             if len(sinple_img_label_set) == 1:
                 label_list.append(labels[0])
