@@ -9,6 +9,7 @@ from typing import Union, Callable, Tuple, List, Dict
 from torch import nn
 from torch.utils.data import DataLoader
 from torchmetrics.detection import MeanAveragePrecision
+from tqdm import tqdm
 
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import ObjDetectionDataset
@@ -67,7 +68,7 @@ class Detection(GeneralModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in dataloader:
+        for images, infos in tqdm(dataloader):
             images = images.to(self.device)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs
@@ -75,19 +76,19 @@ class Detection(GeneralModel):
 
     def predict_dataset(self, dataset: ObjDetectionDataset,
                         bs=2,
+                        num_workers=4,
                         box_tfm=None,
                         box_score_thresh=None,
                         box_nms_thresh=None,
                         box_detections_per_img=None,
                         **kwargs) -> ObjDetectionDataset:
 
-        infos = deepcopy(dataset.infos)
-        for info in infos:
+        # Create a dataset which all data belong to validation.
+        tmp_dataset = deepcopy(dataset)
+        for info in tmp_dataset.infos:
             info.split_type = "val"
 
-        # Create a dataset which all data belong to validation.
-        tmp_dataset = dataset.__class__(dataset.imgs, infos)
-        dm = tmp_dataset.to_data_module(bs)
+        dm = tmp_dataset.to_data_module(bs, num_workers=num_workers)
 
         predict_outputs = self._predict_dataloader(dm.val_dataloader(),
                                                    box_tfm=box_tfm,
