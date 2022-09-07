@@ -39,19 +39,23 @@ def _img_tensor_to_img(img_t):
     return img
 
 
-def _draw_classification_label_info_on_figure(fig, info, labelset):
+def _draw_classification_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
-    x = [0] * len(text)
+    if is_predict:
+        text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
+    x = [fig.x_range.end/2 if is_predict else 0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
-    color = [pick_color(labelset.index(l)) for l in text]
+    color = [pick_color(labelset.index(l)) for l in info['labels']]
     data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
     fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
 
 
-def _draw_objdetection_label_info_on_figure(fig, info, labelset):
+def _draw_objdetection_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
-    color = [pick_color(labelset.index(l)) for l in text]
+    if is_predict:
+        text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
+    color = [pick_color(labelset.index(l)) for l in info['labels']]
     tx, ty, x, y, w, h = [], [], [], [], [], []
     for box in info['boxes']:
         _l,_t,_r,_b = box.cpu().numpy()
@@ -64,13 +68,16 @@ def _draw_objdetection_label_info_on_figure(fig, info, labelset):
     data = ColumnDataSource(dict(tx=tx, ty=ty, x=x, y=y, w=w, h=h, color=color, text=text))
     fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
+    line_dash = 'dashed' if is_predict else 'solid'
     fig.rect(x='x', y='y', width='w', height='h', source=data, line_color='color',
-             line_width=2, line_alpha=1.0, fill_alpha=0.05)
+             line_width=2, line_alpha=1.0, fill_alpha=0.05, line_dash=line_dash)
 
 
-def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset):
+def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
-    color = [pick_color(labelset.index(l)) for l in text]
+    if is_predict:
+        text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
+    color = [pick_color(labelset.index(l)) for l in info['labels']]
     tx, ty, x, y, w, h, r, tr = [], [], [], [], [], [], [], []
     for rot_box in info['rot_boxes']:
         _x, _y, _w, _h, _r = rot_box.cpu().numpy()
@@ -85,15 +92,18 @@ def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset):
     data = ColumnDataSource(dict(tx=tx, ty=ty, tr=tr, x=x, y=y, w=w, h=h, r=r, color=color, text=text))
     fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
+    line_dash = 'dashed' if is_predict else 'solid'
     fig.rect(x='x', y='y', width='w', height='h', angle='r', source=data, line_color='color',
-             angle_units='deg', line_width=2, line_alpha=1.0, fill_alpha=0.05)
+             angle_units='deg', line_width=2, line_alpha=1.0, fill_alpha=0.05, line_dash=line_dash)
     fig.triangle(x='x', y='y', size=10, angle='tr', source=data, line_color='color', line_width=2,
           angle_units='deg', line_alpha=1.0, fill_alpha=0.0)
 
 
-def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
+def _draw_instanceseg_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
-    color = [pick_color(labelset.index(l)) for l in text]
+    if is_predict:
+        text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
+    color = [pick_color(labelset.index(l)) for l in info['labels']]
     tx, ty, x, y = [], [], [], []
     for poly in info['polygons']:
         poly = np.array(poly)
@@ -104,14 +114,17 @@ def _draw_instanceseg_label_info_on_figure(fig, info, labelset):
     data = ColumnDataSource(dict(tx=tx, ty=ty, x=x, y=y, color=color, text=text))
     fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
+    line_dash = 'dashed' if is_predict else 'solid'
     fig.patches(xs='x', ys='y', source=data, line_color='color',
-                line_width=2, line_alpha=1.0, fill_alpha=0.05)
+                line_width=2, line_alpha=1.0, fill_alpha=0.05, line_dash=line_dash)
 
 
-def _draw_semanticseg_label_info_on_figure(fig, info, labelset):
+def _draw_semanticseg_label_info_on_figure(fig, info, labelset, is_predict):
     text = list(set(info['labels']))
-    text_color = [pick_color(labelset.index(l)) for l in text]
-    x = [0] * len(text)
+    if is_predict:
+        text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
+    text_color = [pick_color(labelset.index(l)) for l in info['labels']]
+    x = [fig.x_range.end/2 if is_predict else 0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
     text_data = ColumnDataSource(dict(x=x, y=y, color=text_color, text=text))
     fig.text(source=text_data, x_offset=1, y_offset=1, text_font_size='10pt',
@@ -123,23 +136,24 @@ def _draw_semanticseg_label_info_on_figure(fig, info, labelset):
             xs.append(_xs)
             xe.append(_xe+1)
             y.append(_y)
-            color.append(text_color[text.index(label)])
+            color.append(pick_color(labelset.index(label)))
     data = ColumnDataSource(dict(xs=xs, xe=xe, y=y, color=color))
+    line_alpha = 0.2 if is_predict else 0.05
     fig.hbar(y='y', height=1, left='xs', right='xe', color='color', source=data,
-             line_alpha=0.05, fill_alpha=0.2)
+             line_alpha=line_alpha, fill_alpha=0.2)
 
 
-def _draw_label_info_on_figure(fig, info, labelset):
+def _draw_label_info_on_figure(fig, info, labelset, is_predict):
     if isinstance(info, ClassificationLabelInfo):
-        _draw_classification_label_info_on_figure(fig, info, labelset)
+        _draw_classification_label_info_on_figure(fig, info, labelset, is_predict)
     elif isinstance(info, ObjDetectionLabelInfo):
-        _draw_objdetection_label_info_on_figure(fig, info, labelset)
+        _draw_objdetection_label_info_on_figure(fig, info, labelset, is_predict)
     elif isinstance(info, ObjDetectionOrientedLabelInfo):
-        _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset)
+        _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset, is_predict)
     elif isinstance(info, InstanceSegmLabelInfo):
-        _draw_instanceseg_label_info_on_figure(fig, info, labelset)
+        _draw_instanceseg_label_info_on_figure(fig, info, labelset, is_predict)
     elif isinstance(info, SemanticSegmLabelInfo):
-        _draw_semanticseg_label_info_on_figure(fig, info, labelset)
+        _draw_semanticseg_label_info_on_figure(fig, info, labelset, is_predict)
 
 
 class DatasetVis:
@@ -337,9 +351,9 @@ class DatasetVis:
 
     def _get_single_img_figure(self, i):
         # get img and info
-        img, info = self.selected_dataset[i]
-        img_path = self.selected_dataset.imgs[i]
-        img = _img_tensor_to_img(img)
+        item = self.selected_dataset[i]
+        img_path = item['img_path']
+        img = _img_tensor_to_img(item['img'])
         img_flipud = np.flipud(img)
         img_h, img_w = img.shape
 
@@ -364,11 +378,13 @@ class DatasetVis:
             p.image_rgba(image=[img_flipud], x=0, y=img_h, dw=img_w, dh=img_h)
 
         # draw label info
-        _draw_label_info_on_figure(p, info, self.labelset)
+        _draw_label_info_on_figure(p, item['info'], self.labelset, False)
+        if item['predict_info']:
+            _draw_label_info_on_figure(p, item['predict_info'], self.labelset, True)
 
         # show img info
         img_info_text = PreText(sizing_mode='stretch_width', default_size=200)
-        img_info_text.text = 'Set:{}, Path:{}'.format(info.split_type, img_path)
+        img_info_text.text = 'Set:{}, Path:{}'.format(item['info'].split_type, img_path)
 
         # show pixel info
         pixel_info_text = PreText(sizing_mode='stretch_width', default_size=200)

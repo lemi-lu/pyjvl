@@ -206,6 +206,26 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
+    def do_imgaug_tfm(self, tfm, img_shape):
+        '''
+        tfm: imgaug.augmenters
+        img_shape: (H, W, C)
+        '''
+        import imgaug
+        info = deepcopy(self)
+        xyxy_arr = np.array([box for box in info['boxes']], dtype=np.float32)
+        bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
+        bbs = tfm.augment_bounding_boxes([bbs])[0]
+        bbs_keep = bbs.remove_out_of_image_fraction(0.5)
+        valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
+        bbs_keep = bbs_keep.clip_out_of_image()
+        xyxy_arr = bbs_keep.to_xyxy_array(dtype=np.float32)
+        info['boxes'] = xyxy_arr.tolist()
+        for k, v in info.items():
+            if k != 'boxes':
+                info[k] = [v[i] for i in valid_mask]
+        return info
+
     def nms(self, iou_threshold=0.5):
         raise NotImplementedError
 
@@ -517,12 +537,13 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
     def from_mask(self, mask, labelset):
         '''
+        mask (np.ndarray, np.uint16): (H, W)
         get info from mask and dataset_info
         '''
         labels = []
         regions = []
         info = deepcopy(self)
-        for i in range(len(labelset)):
+        for i in range(1, len(labelset)):
             if i in mask:
                 label = labelset[i]
                 temp_mask = mask.copy()
@@ -537,6 +558,20 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
     def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
         return info_t
+
+    def do_imgaug_tfm(self, tfm, img_shape, labelset):
+        '''
+        tfm: imgaug.augmenters
+        img_shape: (H, W, C)
+        '''
+        from imgaug.augmentables.segmaps import SegmentationMapsOnImage
+        img_h, img_w = img_shape[:2]
+        mask = self.to_mask(labelset, (img_h, img_w))
+        segmap = SegmentationMapsOnImage(mask, shape=mask.shape)
+        segmap_aug = tfm(segmentation_maps=segmap)
+        mask = segmap_aug.get_arr()
+        info = self.from_mask(mask, labelset)
+        return info
 
     def tfm(self, func):
         raise NotImplementedError

@@ -9,17 +9,23 @@ from .batch_sampler import batch_sampler_factory
 
 
 def _collate_fn_without_tfm(batch):
-    img_b, info_b = tuple(zip(*batch))
+    img_b, info_b = [], []
+    for item in batch:
+        img_b.append(item['img'])
+        info_b.append(item['info'])
     img_b = torch.stack(img_b)
     return img_b, info_b
 
 
 def _get_collate_fn_with_tfm(tfm):
     def _collate_fn_with_tfm(batch):
-        img_b, info_b = tuple(zip(*batch))
+        img_b, info_b = [], []
+        for item in batch:
+            img_b.append(item['img'])
+            info_b.append(item['info'])
         img_b = torch.stack(img_b)
         img_b, info_b = tfm(img_b, info_b)
-        return batch
+        return img_b, info_b
     return _collate_fn_without_tfm if tfm is None else _collate_fn_with_tfm
 
 

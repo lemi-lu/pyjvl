@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import numpy as np
 from pathlib import Path
 from copy import deepcopy
 from torchvision.transforms.functional import to_tensor
@@ -48,6 +49,7 @@ class BaseDataset:
         if isinstance(imgs, tuple):
             imgs = list(imgs)
         self.imgs = imgs
+        self.predict_infos = None
 
         if infos is None:
             infos = [None] * len(imgs)
@@ -108,7 +110,13 @@ class BaseDataset:
         '''
         a.__getitem__[idx] <==> a[idx]
 
-        return img and info after transform
+        return item (dict):
+            {'img': img,
+             'info': info,
+             'idx': idx,
+             'img_path': img_path,
+             'predict_info': pinfo,
+             ...}
         '''
         img, info = self.imgs[idx], self.infos[idx]
         info = deepcopy(info)
@@ -116,10 +124,16 @@ class BaseDataset:
         if isinstance(img, (str, Path)):
             img_path = img
             img = open_img(img_path, self.color_mode)
-        img, info = self._do_numpy_tfms(img, info, idx, img_path)
-        img_t, info_t = self._to_tensor(img, info)
-        img_t, info_t = self._do_tensor_tfms(img_t, info_t)
-        return img_t, info_t
+        pinfo = None
+        if self.predict_infos is not None:
+            pinfo = self.predict_infos[idx]
+            pinfo = deepcopy(pinfo)
+        item = {'img': img, 'info': info, 'predict_info': pinfo,
+                'idx': idx, 'img_path': img_path}
+        item = self._do_numpy_tfms(item)
+        item_t = self._to_tensor(item)
+        item_t = self._do_tensor_tfms(item_t)
+        return item_t
 
     def labelset(self):
         '''
@@ -316,10 +330,12 @@ class BaseDataset:
 
         supported tfm format:
             - callable: custom img and info transform
-                    eg:  def resize(img, info):
-                            img = cv2.resize(img, (256, 256))
-                            # info = resize_info_by_your_self(info)
-                            return img, info
+                    eg:  def resize(item):
+                            item['img'] = cv2.resize(item['img'], (256, 256))
+                            # item['info'] = resize_info_by_your_self(item['info'])
+                            # if item['predict_info'] is not None:
+                            #     item['predict_info'] = resize_info_by_your_self(item['predict_info'])
+                            return item
                         tfms = [resize]
             - imgaug.augmenters: auto transform img and info
                     eg: import imgaug.augmenters as iaa
@@ -369,45 +385,44 @@ class BaseDataset:
     def get_tensor_tfms(self):
         return (self.train_tensor_tfms, self.val_tensor_tfms)
 
-    def _do_imgaug_tfm(self, img, info, tfm):
+    def _do_imgaug_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def _do_albumentations_tfm(self, img, info, tfm):
+    def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def _do_numpy_tfms(self, img, info, idx, img_path):
+    def _do_numpy_tfms(self, item):
+        info = item['info']
         tfms = self.train_numpy_tfms if info.split_type == 'train' else self.val_numpy_tfms
         for tfm in tfms:
             if hasattr(tfm, '__module__'):
                 if tfm.__module__.startswith('imgaug.'):
-                    img, info = self._do_imgaug_tfm(img, info, tfm)
+                    item = self._do_imgaug_tfm(item, tfm)
                     continue
                 elif tfm.__module__.startswith('albumentations.'):
-                    img, info = self._do_albumentations_tfm(img, info, tfm)
+                    item = self._do_albumentations_tfm(item, tfm)
                     continue
             if hasattr(tfm, '__code__'):
-                if tfm.__code__.co_argcount == 1:
-                    img = tfm(img)
-                    continue
-                elif tfm.__code__.co_argcount == 2:
-                    img, info = tfm(img, info)
-                    continue
-            img, info = tfm(img, info, idx, img_path)
-        return img, info
+                assert tfm.__code__.co_argcount == 1
+                item = tfm(item)
+        return item
 
-    def _to_tensor(self, img, info):
+    def _to_tensor(self, item):
         ''' convert numpy format to torch.Tensor format
         '''
-        img_t = to_tensor(img.copy())
-        c, h, w = img_t.shape
-        info_t = info.to_tensor(w, h)
-        return img_t, info_t
+        item['img'] = to_tensor(item['img'].copy())
+        c, h, w = item['img'].shape
+        item['info'] = item['info'].to_tensor(w, h)
+        if item['predict_info'] is not None:
+            item['predict_info'] = item['predict_info'].to_tensor(w, h)
+        return item
 
-    def _do_tensor_tfms(self, img_t, info_t):
-        tfms = self.train_tensor_tfms if info_t.split_type == 'train' else self.val_tensor_tfms
+    def _do_tensor_tfms(self, item):
+        info = item['info']
+        tfms = self.train_tensor_tfms if info.split_type == 'train' else self.val_tensor_tfms
         for tfm in tfms:
-            img_t, info_t = tfm(img_t, info_t)
-        return img_t, info_t
+            item = tfm(item)
+        return item
 
     @classmethod
     def from_fiftyone(cls, dataset):
@@ -532,13 +547,13 @@ class ClassificationDataset(BaseDataset):
             infos.append(label_info)
         return cls(imgs, infos)
 
-    def _do_imgaug_tfm(self, img, info, tfm):
-        img = tfm.augment_image(img)
-        return img, info
+    def _do_imgaug_tfm(self, item, tfm):
+        item['img'] = tfm.augment_image(item['img'])
+        return item
 
-    def _do_albumentations_tfm(self, img, info, tfm):
-        img = tfm(image=img)['image']
-        return img, info
+    def _do_albumentations_tfm(self, item, tfm):
+        item['img'] = tfm(image=item['img'])['image']
+        return item
 
     def eval(self):
         if self.dataset_info().multi_label:
@@ -562,45 +577,77 @@ class ObjDetectionDataset(BaseDataset):
         self.infos = ObjDetectionLabelInfoList(self.infos)
         self.update_infos_image_size()
 
-    def _do_imgaug_tfm(self, img, info, tfm):
+    def _do_imgaug_tfm(self, item, tfm):
         import imgaug
         import numpy as np
-        img_shape = img.shape
+        img_shape = item['img'].shape
         tfm = tfm.to_deterministic()
-        img = tfm.augment_images([img])[0]
-        if info['labels']:
-            xyxy_arr = np.array([box for box in info['boxes']], dtype=np.float32)
-            bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
-            bbs = tfm.augment_bounding_boxes([bbs])[0]
-            bbs_keep = bbs.remove_out_of_image_fraction(0.5)
-            valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
-            bbs_keep = bbs_keep.clip_out_of_image()
-            xyxy_arr = bbs_keep.to_xyxy_array(dtype=np.float32)
-            info['boxes'] = xyxy_arr.tolist()
-            for k, v in info.items():
-                if k != 'boxes':
-                    info[k] = [v[i] for i in valid_mask]
-        return img, info
+        item['img'] = tfm.augment_images([item['img']])[0]
+        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape)
+        if item['predict_info'] is not None:
+            item['predict_info'] = item['predict_info'].do_imgaug_tfm(tfm, img_shape)
+        return item
 
-    def _do_albumentations_tfm(self, img, info, tfm):
+    def _do_albumentations_tfm(self, item, tfm):
         import albumentations as A
         if isinstance(tfm, A.Compose):
             tfm = tfm.transforms
         else:
             tfm = [tfm]
+
+        info = item['info']
+        origin_info_keys = info.keys()
+        pinfo = item['predict_info']
+
         info_fields = [k for k in info.keys() if k != 'boxes']
+        # merge predict_info and info
+        if pinfo is not None:
+            origin_pinfo_keys = pinfo.keys()
+            info_fields += [k for k in pinfo.keys() if k != 'boxes']
+            info_fields = list(set(info_fields))
+            for key in info_fields:
+                if key not in info:
+                    info[key] = [None] * len(info['labels'])
+                if key not in pinfo:
+                    pinfo[key] = [None] * len(pinfo['labels'])
+            info_fields.append('is_predict')
+            info['is_predict'] = [False] * len(info['labels'])
+            pinfo['is_predict'] = [True] * len(pinfo['labels'])
+            for key in info_fields:
+                info[key] += pinfo[key]
+            info['boxes'] += pinfo['boxes']
+
+        # do tfm
         info['bboxes'] = info['boxes']
         tfm = A.Compose(tfm, bbox_params=A.BboxParams('pascal_voc',
                                                       label_fields=info_fields))
-        result = tfm(image=img, **info)
-        img = result['image']
+        result = tfm(image=item['img'], **info)
+        item['img'] = result['image']
         for k, v in result.items():
             if k != 'image':
                 info[k] = v
 
         info['boxes'] = [list(box) for box in info['bboxes']]
         info.pop('bboxes')
-        return img, info
+
+        # split info and predict_info
+        if pinfo is not None:
+            pinfo = deepcopy(info)
+            is_predict_idxs = []
+            is_not_predict_idxs = []
+            for i, is_predict in enumerate(pinfo['is_predict']):
+                if is_predict:
+                    is_predict_idxs.append(i)
+                else:
+                    is_not_predict_idxs.append(i)
+            for key in origin_pinfo_keys:
+                pinfo[key] = [pinfo[key][i] for i in is_predict_idxs]
+            for key in origin_info_keys:
+                info[key] = [info[key][i] for i in is_not_predict_idxs]
+
+        item['info'] = info
+        item['predict_info'] = pinfo
+        return item
 
     def eval(self):
         return ObjDetectionEval(self)
@@ -621,10 +668,10 @@ class ObjDetectionOrientedDataset(BaseDataset):
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
         self.update_infos_image_size()
 
-    def _do_imgaug_tfm(self, img, info, tfm):
+    def _do_imgaug_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def _do_albumentations_tfm(self, img, info, tfm):
+    def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
     def eval(self):
@@ -646,10 +693,10 @@ class InstanceSegmDataset(BaseDataset):
         self.infos = InstanceSegmLabelInfoList(self.infos)
         self.update_infos_image_size()
 
-    def _do_imgaug_tfm(self, img, info, tfm):
+    def _do_imgaug_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def _do_albumentations_tfm(self, img, info, tfm):
+    def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
     def eval(self):
@@ -671,26 +718,35 @@ class SemanticSegmDataset(BaseDataset):
         self.infos = SemanticSegmLabelInfoList(self.infos)
         self.update_infos_image_size()
 
-    def _do_imgaug_tfm(self, img, info, tfm):
-        from imgaug.augmentables.segmaps import SegmentationMapsOnImage
-        img_h, img_w = img.shape[:2]
+    def _do_imgaug_tfm(self, item, tfm):
+        img_shape = item['img'].shape
         labelset = self.labelset()
-        mask = info.to_mask(labelset, (img_h, img_w))
-        segmap = SegmentationMapsOnImage(mask, shape=mask.shape)
-        img, segmap_aug = tfm(image=img, segmentation_maps=segmap)
-        mask = segmap_aug.get_arr()
-        info = info.from_mask(mask, labelset)
-        return img, info
+        tfm = tfm.to_deterministic()
+        item['img'] = tfm.augment_images([item['img']])[0]
+        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape, labelset)
+        if item['predict_info'] is not None:
+            item['predict_info'] = item['predict_info'].do_imgaug_tfm(tfm,
+                    img_shape, labelset)
+        return item
 
-    def _do_albumentations_tfm(self, img, info, tfm):
+    def _do_albumentations_tfm(self, item, tfm):
         labelset = self.labelset()
-        img_h, img_w = img.shape[:2]
-        mask = info.to_mask(labelset, (img_h, img_w))
-        transformed = tfm(image=img, mask=mask)
-        img = transformed['image']
+        img_h, img_w = item['img'].shape[:2]
+        mask = item['info'].to_mask(labelset, (img_h, img_w))
+        if item['predict_info'] is not None:
+            pmask = item['predict_info'].to_mask(labelset, (img_h, img_w))
+            pmask = pmask << 8
+            mask = pmask + mask
+        transformed = tfm(image=item['img'], mask=mask)
+        item['img'] = transformed['image']
         mask = transformed['mask']
-        info = info.from_mask(mask, labelset)
-        return img, info
+        if item['predict_info'] is not None:
+            pmask = mask.copy()
+            pmask = pmask >> 8
+            mask = mask & 0xff
+            item['predict_info'] = item['predict_info'].from_mask(pmask, labelset)
+        item['info'] = item['info'].from_mask(mask, labelset)
+        return item
 
     def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)

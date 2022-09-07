@@ -1,7 +1,11 @@
 import os.path
 
+import copy
 import pytest
 from pathlib import Path
+import torch
+import imgaug.augmenters as iaa
+import albumentations as A
 from pyjvl import *
 
 
@@ -98,8 +102,35 @@ def test_classification_dataset_to_dltp(data_dir, tmp_path):
     assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
     assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type
 
-def test_classification_dataset_numpy_tfms(data_dir):
-    pass
+
+def test_classification_dataset_numpy_tfms(imgs_dir):
+    data = ClassificationDataset.from_folders(imgs_dir / 'fruit')
+    data.set_numpy_tfms(iaa.Resize(0.5))
+    sample = data[0]
+    assert sample['img'].shape == torch.Size((3, 150, 200))
+
+    data.set_numpy_tfms(A.Resize(256, 256))
+    sample = data[0]
+    assert sample['img'].shape == torch.Size((3, 256, 256))
+
+
+def test_classification_dataset_numpy_tfms_with_predict_infos(imgs_dir):
+    data = ClassificationDataset.from_folders(imgs_dir / 'fruit')
+    data.predict_infos = copy.deepcopy(data.infos)
+    for info in data.predict_infos:
+        _len = len(info['labels'])
+        info['scores'] = [np.random.rand() for _ in range(_len)]
+        info['labels'] = [np.random.choice(data.labelset()[1:]) for _ in range(_len)]
+
+    data.set_numpy_tfms(iaa.Resize(0.5))
+    sample = data[0]
+    assert sample['img'].shape == torch.Size((3, 150, 200))
+    assert sample['predict_info'] is not None
+
+    data.set_numpy_tfms(A.Resize(256, 256))
+    sample = data[0]
+    assert sample['img'].shape == torch.Size((3, 256, 256))
+    assert sample['predict_info'] is not None
 
 
 def test_classification_dataset_tensor_tfms(data_dir):
@@ -107,8 +138,6 @@ def test_classification_dataset_tensor_tfms(data_dir):
 
 
 def test_classification_dataset_norm_case(imgs_dir):
-    import torch
-
     data = ClassificationDataset.from_folders(imgs_dir / 'fruit')
     assert len(data) == 50
 
@@ -117,11 +146,11 @@ def test_classification_dataset_norm_case(imgs_dir):
 
     simple = data[0]
 
-    assert isinstance(simple, tuple)
-    assert simple[0].shape == torch.Size((3, 300, 400))
+    assert isinstance(simple, dict)
+    assert simple['img'].shape == torch.Size((3, 300, 400))
 
-    assert isinstance(simple[1], dict)
-    assert 'labels' in simple[1]
+    assert isinstance(simple['info'], dict)
+    assert 'labels' in simple['info']
 
     dm = data.to_data_module(bs=4, num_workers=0)
 
