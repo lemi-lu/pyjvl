@@ -2,12 +2,16 @@
 Copyright (C) 2022 JABIL
 
 '''
-from typing import Union, Callable, Tuple, List
+from abc import abstractmethod
+from copy import deepcopy
+from typing import Union, Callable, Tuple, List, Dict
 
 from torch import nn
+from torch.utils.data import DataLoader
 from torchmetrics.detection import MeanAveragePrecision
 
 from pyjvl.core.data import DatasetInfo
+from pyjvl.core.data import ObjDetectionDataset
 from pyjvl.core.model import GeneralModel
 
 
@@ -51,6 +55,53 @@ class Detection(GeneralModel):
         self.feature_names = feature_names
         self.feature_strides = feature_strides
         self.backbone = backbone
+
+    @abstractmethod
+    def predict(self, x, img_sizes, box_tfm=None,
+                box_score_thresh=None,
+                box_nms_thresh=None,
+                box_detections_per_img=None,
+                **kwargs
+                ) -> List[Dict]:
+        pass
+
+    def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
+        outputs = []
+        for images, infos in dataloader:
+            images = images.to(self.device)
+            outs = self.predict(images, [info.image_size for info in infos], **kwargs)
+            outputs += outs
+        return outputs
+
+    def predict_dataset(self, dataset: ObjDetectionDataset,
+                        bs=2,
+                        box_tfm=None,
+                        box_score_thresh=None,
+                        box_nms_thresh=None,
+                        box_detections_per_img=None,
+                        **kwargs) -> ObjDetectionDataset:
+
+        infos = deepcopy(dataset.infos)
+        for info in infos:
+            info.split_type = "val"
+
+        # Create a dataset which all data belong to validation.
+        tmp_dataset = dataset.__class__(dataset.imgs, infos)
+        dm = tmp_dataset.to_data_module(bs)
+
+        predict_outputs = self._predict_dataloader(dm.val_dataloader(),
+                                                   box_tfm=box_tfm,
+                                                   box_score_thresh=box_score_thresh,
+                                                   box_nms_thresh=box_nms_thresh,
+                                                   box_detections_per_img=box_detections_per_img,
+                                                   **kwargs)
+        new_infos = []
+        for info, po in zip(dataset.infos, predict_outputs):
+            po_info = deepcopy(info)
+            po_info.update(po)
+            new_infos.append(po_info)
+        dataset.predict_infos = new_infos
+        return dataset
 
     @classmethod
     def post_process(cls, outputs, input_sizes, img_sizes, classes, box_tfm=None, **kwargs):

@@ -26,7 +26,7 @@ class YOLOX(Detection):
                  out_channel: int = 256,
                  last_maxpool: bool = True,
                  pretrained: Union[bool, str] = True,
-                 box_score_thresh: float = 0.05,
+                 box_score_thresh: float = 0.3,
                  box_nms_thresh: float = 0.5,
                  box_detections_per_img: int = 100,
                  use_l1: bool = False,
@@ -153,7 +153,8 @@ class YOLOX(Detection):
     def predict(self, x, img_sizes, box_tfm=None,
                 box_score_thresh=None,
                 box_nms_thresh=None,
-                box_detections_per_img=None):
+                box_detections_per_img=None,
+                **kwargs):
         x = x.to(self.device)
         outputs = self.forward(x)
         p = self.hparams
