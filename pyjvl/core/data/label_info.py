@@ -21,6 +21,7 @@ class BaseLabelInfo(dict):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         if info is not None:
             super().__init__(info)
@@ -35,7 +36,7 @@ class BaseLabelInfo(dict):
         raise NotImplementedError
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
@@ -47,7 +48,7 @@ class BaseLabelInfo(dict):
                 break
         return info
 
-    def to_sample(self, img_path, labelset):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -70,6 +71,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -80,25 +82,48 @@ class ClassificationLabelInfo(BaseLabelInfo):
         return info_t
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, labelset)
+        info = super().from_sample(sample, dataset_info)
         labels = []
         for i in sample.ground_truth.classifications:
             labels.append(i.label)
         info['labels'] = labels
         return cls(info)
 
-    def to_sample(self, img_path, labelset=None):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
+        predict_info should contain all label
         '''
         import fiftyone as fo
-        sample = super().to_sample(img_path, labelset)
-        sample['ground_truth'] = fo.Classifications(
-            classifications=[fo.Classification(label=label, confidence=1) for label in self['labels']])
+        sample = super().to_sample(img_path, dataset_info)
+        labelset = dataset_info.labelset
+        multi_label = dataset_info.multi_label
+        if not multi_label:
+            sample['ground_truth'] = fo.Classification(label=self['labels'][0], confidence=1)
+        else:
+            sample['ground_truth'] = fo.Classifications(
+                classifications=[fo.Classification(label=label, confidence=1) for label in self['labels']])
+        if predict_info is None:
+            return sample
+        scores = [0] * len(labelset)
+        for label, confidence in zip(predict_info['labels'], predict_info['confidence']):
+            if label is not None:
+                scores[labelset.index(label)] = confidence
+            else:
+                scores = None
+        if not multi_label and scores is not None:
+            target = np.argmax(np.array(scores))
+            sample['predictions'] = fo.Classification(label=labelset[target], confidence=scores[target],
+                                                      logits=np.log(np.array(scores) + 1e-8))
+        if multi_label and scores is not None:
+            sample['predictions'] = fo.Classifications(classifications=[fo.Classification(
+                label=labelset[target],
+                confidence=scores[target],
+            ) for target in range(len(labelset))], logits=np.log(np.array(scores) + 1e-8))
         return sample
 
 
@@ -115,6 +140,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -134,11 +160,11 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         return info_t
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, labelset)
+        info = super().from_sample(sample, dataset_info)
         labels = []
         boxes = []
         for detection in sample.ground_truth.detections:
@@ -152,16 +178,32 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         info['boxes'] = boxes
         return cls(info)
 
-    def to_sample(self, img_path, labelset=None):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
-        sample = super().to_sample(img_path, labelset)
+        sample = super().to_sample(img_path, dataset_info)
         sample['ground_truth'] = fo.Detections(
             detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box),
                                                                              img_shape=self.image_size)) for label, box
                         in zip(self['labels'], self['boxes'])])
+
+        if predict_info is None:
+            return sample
+        detections = []
+        for label, score, box in zip(predict_info['labels'], predict_info['confidence'], predict_info['boxes']):
+            if label is None:
+                break
+            box = real_to_scale(ltrb_to_ltwh(box), self.image_size)
+            detections.append(
+                fo.Detection(
+                    label=label,
+                    bounding_box=box,
+                    confidence=score
+                )
+            )
+        sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
     def nms(self, iou_threshold=0.5):
@@ -207,6 +249,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -215,11 +258,11 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             self['rot_boxes'] = []
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, labelset)
+        info = super().from_sample(sample, dataset_info)
         labels = []
         rot_boxes = []
         for Polyline in sample.ground_truth.polylines:
@@ -233,16 +276,32 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         info['rot_boxes'] = rot_boxes
         return cls(info)
 
-    def to_sample(self, img_path, labelset=None):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
-        sample = super().to_sample(img_path, labelset)
+        sample = super().to_sample(img_path, dataset_info)
         sample['ground_truth'] = fo.Polylines(polylines=[
-            fo.Polyline(label=label, closed=True,
+            fo.Polyline(label=label, closed=True, filled=True,
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
             label, rot_box in zip(self['labels'], self['rot_boxes'])])
+        if predict_info is None:
+            return sample
+        polygons = []
+        for label, score, rot_box in zip(predict_info['labels'], predict_info['confidence'], predict_info['rot_boxes']):
+            if label is None:
+                break
+            polygon = [real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]
+            polygons.append(
+                fo.Polyline(
+                    label=label,
+                    closed=True,
+                    points=polygon,
+                    confidence=score, filled=True,
+                )
+            )
+        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def nms(self, iou_threshold=0.5):
@@ -291,6 +350,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -299,11 +359,11 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             self['polygons'] = []
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, labelset)
+        info = super().from_sample(sample, dataset_info)
         labels = []
         polygons = []
         for Polyline in sample.ground_truth.polylines:
@@ -316,16 +376,33 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         info['polygons'] = polygons
         return cls(info)
 
-    def to_sample(self, img_path, labelset=None):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
-        sample = super().to_sample(img_path, labelset)
+        sample = super().to_sample(img_path, dataset_info)
         sample['ground_truth'] = fo.Polylines(
-            polylines=[fo.Polyline(label=label, closed=True,
+            polylines=[fo.Polyline(label=label, closed=True, filled=True,
                                    points=[real_to_scale(polygon, img_shape=self.image_size)]) for
                        label, polygon in zip(self['labels'], self['polygons'])])
+        if predict_info is None:
+            return sample
+        polygons = []
+        for label, score, polygon in zip(predict_info['labels'], predict_info['confidence'], predict_info['polygons']):
+            if label is None:
+                break
+            polygon = [real_to_scale(polygon, self.image_size)]
+            polygons.append(
+                fo.Polyline(
+                    label=label,
+                    closed=True,
+                    points=polygon,
+                    confidence=score,
+                    filled=True,
+                )
+            )
+        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def boxes(self):
@@ -383,6 +460,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -391,32 +469,38 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             self['regions'] = []
 
     @classmethod
-    def from_sample(cls, sample, labelset=None):
+    def from_sample(cls, sample, dataset_info=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, labelset)
+        info = super().from_sample(sample, dataset_info)
         mask = sample.ground_truth.mask
         info = cls(info)
-        info = info.from_mask(mask, labelset)
+        labels, regions = info.from_mask(mask, dataset_info.labelset)
+        info['labels'] = labels
+        info['regions'] = regions
         return info
 
-    def to_sample(self, img_path, labelset=None):
+    def to_sample(self, img_path, dataset_info=None, predict_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
-        assert labelset is not None
-        sample = super().to_sample(img_path, labelset)
-        mask = self.to_mask(labelset)
+        assert dataset_info is not None
+        sample = super().to_sample(img_path, dataset_info)
+        mask = self.to_mask(dataset_info.labelset)
         label = fo.Segmentation(mask=mask)
         sample['labels'] = self['labels']
         sample['ground_truth'] = label
+        if predict_info is None:
+            return sample
+        mask = predict_info.to_mask(dataset_info.labelset)
+        sample["predictions"] = fo.Segmentation(mask=mask)
         return sample
 
     def to_mask(self, labelset, mask_size=None):
         '''
-        get mask from info and labelset
+        get mask from info and dataset_info
 
         mask (np.ndarray, np.uint16): (H, W)
         mask_size (H, W)
@@ -433,13 +517,12 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
     def from_mask(self, mask, labelset):
         '''
-        mask (np.ndarray, np.uint16): (H, W)
-        get info from mask and labelset
+        get info from mask and dataset_info
         '''
         labels = []
         regions = []
         info = deepcopy(self)
-        for i in range(1, len(labelset)):
+        for i in range(len(labelset)):
             if i in mask:
                 label = labelset[i]
                 temp_mask = mask.copy()
@@ -478,14 +561,14 @@ class BaseLabelInfoList(list):
             if info['labels']:
                 labels += info['labels']
             else:
-                labels += ['backgroud']
+                labels += ['background']
         return labels
 
     def labelset(self):
         label_set = sorted(list(set(self.labels())))
-        if 'backgroud' in label_set:
-            label_set.remove('backgroud')
-        label_set.insert(0, 'backgroud')
+        if 'background' in label_set:
+            label_set.remove('background')
+        label_set.insert(0, 'background')
         return label_set
 
     def is_multi_label(self):
@@ -536,9 +619,8 @@ class BaseLabelInfoList(list):
             for label in info['labels']:
                 mat[class_name_array.index(label)][index] += 1
             if len(info['labels']) == 0:
-                mat[class_name_array.index('backgroud')][index] += 1
-        mat = mat / (np.sum(mat, axis=1, keepdims=True) + 1e-6)
-
+                mat[class_name_array.index('background')][index] += 1
+        mat = mat / (np.sum(mat, axis=1, keepdims=True) + 1e-16)
         # target_dist and cur_dist is categories and split array
         split_array = [-1] * sample_num
         target_dist = np.zeros((len(class_dist), 3))
@@ -581,7 +663,7 @@ class BaseLabelInfoList(list):
         for info in self:
             labels = info['labels']
             if not labels:
-                labels = ['backgroud']
+                labels = ['background']
             label_names += labels
             split_types += len(labels) * [info.split_type]
             image_sizes += len(labels) * [info.image_size]
@@ -611,14 +693,15 @@ class BaseLabelInfoList(list):
 class ClassificationLabelInfoList(BaseLabelInfoList):
     ''' Classification infos for ClassificationDataset
     '''
+
     def __init__(self, info_list):
         super().__init__([ClassificationLabelInfo(info) for info in info_list])
 
     def labelset(self):
         label_set = sorted(list(set(self.labels())))
-        if 'backgroud' in label_set:
-            label_set.remove('backgroud')
-            label_set.insert(0, 'backgroud')
+        if 'background' in label_set:
+            label_set.remove('background')
+            label_set.insert(0, 'background')
         return label_set
 
     def is_multi_label(self):
@@ -627,9 +710,11 @@ class ClassificationLabelInfoList(BaseLabelInfoList):
                 return True
         return False
 
+
 class ObjDetectionLabelInfoList(BaseLabelInfoList):
     ''' ObjDetection infos for ObjDetectionDataset
     '''
+
     def __init__(self, info_list):
         super().__init__([ObjDetectionLabelInfo(info) for info in info_list])
 
@@ -655,6 +740,7 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
 class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
     ''' ObjDetectionOriented infos for ObjDetectionOrientedDataset
     '''
+
     def __init__(self, info_list):
         super().__init__([ObjDetectionOrientedLabelInfo(info) for info in info_list])
 
@@ -680,6 +766,7 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
 class InstanceSegmLabelInfoList(BaseLabelInfoList):
     ''' InstanceSegm infos for InstanceSegmDataset
     '''
+
     def __init__(self, info_list):
         super().__init__([InstanceSegmLabelInfo(info) for info in info_list])
 
@@ -705,11 +792,12 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
 class SemanticSegmLabelInfoList(BaseLabelInfoList):
     ''' SemanticSegm infos for SemanticSegmDataset
     '''
+
     def __init__(self, info_list):
         super().__init__([SemanticSegmLabelInfo(info) for info in info_list])
 
     def labels(self):
-        labels = ['backgroud']
+        labels = ['background']
         for info in self:
             if info['labels']:
                 labels += info['labels']
