@@ -531,7 +531,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             mask_size = (self.image_size[0], self.image_size[1])
         mask = np.zeros(mask_size, dtype=np.uint16)
         for label, region in zip(self['labels'], self['regions']):
-            temp_mask = rle_to_mask(region, self.image_size)
+            temp_mask = rle_to_mask(region, mask_size)
             reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
             index = reverse_mask_targets[label]
             mask[temp_mask != 0] = index
