@@ -2,11 +2,13 @@
 Copyright (C) 2022 JABIL
 
 '''
-import torch
-from ..utilities import *
-from copy import deepcopy
 import random
+from copy import deepcopy
+
 import numpy as np
+import torch
+
+from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'ObjDetectionLabelInfo', 'ObjDetectionLabelInfoList',
@@ -110,9 +112,9 @@ class ClassificationLabelInfo(BaseLabelInfo):
         if predict_info is None:
             return sample
         scores = [0] * len(labelset)
-        for label, scores in zip(predict_info['labels'], predict_info['scores']):
+        for label, score in zip(predict_info['labels'], predict_info['scores']):
             if label is not None:
-                scores[labelset.index(label)] = scores
+                scores[labelset.index(label)] = score
             else:
                 scores = None
         if not multi_label and scores is not None:
@@ -703,7 +705,7 @@ class BaseLabelInfoList(list):
             label_names += labels
             split_types += len(labels) * [info.split_type]
             image_sizes += len(labels) * [info.image_size]
-        
+
         all_label_infos = list(zip(label_names, split_types, image_sizes))
         label_set = set(label_names)
         split_type_set = ('train', 'val', 'test')
@@ -722,11 +724,11 @@ class BaseLabelInfoList(list):
                     data['Split Type'] += [split_type]
                     data['Label Count'] += [count]
                     data['Image Size'] += [image_size]
-        keys = ['Label Count','Image Size','Split Type','Label Name']
+        keys = ['Label Count', 'Image Size', 'Split Type', 'Label Name']
         sort_list = [list(t) for t in zip(*sorted(zip(*[data[key] for key in keys]), reverse=True))]
         for key, item in zip(keys, sort_list):
-            data[key] = item            
-        if int(plotly.__version__.split('.')[0]) >=5:
+            data[key] = item
+        if int(plotly.__version__.split('.')[0]) >= 5:
             fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type', pattern_shape='Image Size')
         else:
             fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
