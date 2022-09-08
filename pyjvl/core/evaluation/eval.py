@@ -36,8 +36,12 @@ class BaseEval:
             dataset_view = self.dataset.to_fiftyone().match_tags("train")
         elif field == 'val':
             dataset_view = self.dataset.to_fiftyone().match_tags("val")
-        else:
+        elif field == 'test':
             dataset_view = self.dataset.to_fiftyone().match_tags("test")
+        elif type(field) is list:
+            dataset_view = self.dataset.to_fiftyone().match_tags(field)
+        else:
+            raise NotImplementedError
         if confidence is not None:
             dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence)
         self.session.view = dataset_view

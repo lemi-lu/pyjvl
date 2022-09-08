@@ -128,10 +128,11 @@ class Detection(GeneralModel):
             for box, label, score in zip(boxes, labels, scores):
                 if box_tfm:
                     box = box_tfm(box, in_size, img_size)
+                box = [i.item() for i in box]
                 l, t, r, b = box
                 yp_bboxes.append([l, t, r, b])
                 yp_labels.append(classes[int(label)])
-                yp_scores.append(score)
+                yp_scores.append(score.item())
             yp = {'labels': yp_labels, 'boxes': yp_bboxes, 'scores': yp_scores}
             ypred.append(yp)
         return ypred

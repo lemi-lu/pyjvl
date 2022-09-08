@@ -66,7 +66,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
     info['labels']: ['apple']         for single label classification
     info['labels']: ['apple', 'pear'] for multi label classification
 
-    info['confidence']: [0.8]         predict confidence
+    info['scores']: [0.8]         predict scores
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -110,9 +110,9 @@ class ClassificationLabelInfo(BaseLabelInfo):
         if predict_info is None:
             return sample
         scores = [0] * len(labelset)
-        for label, confidence in zip(predict_info['labels'], predict_info['confidence']):
+        for label, scores in zip(predict_info['labels'], predict_info['scores']):
             if label is not None:
-                scores[labelset.index(label)] = confidence
+                scores[labelset.index(label)] = scores
             else:
                 scores = None
         if not multi_label and scores is not None:
@@ -135,7 +135,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
     info['boxes']:  [[l,t,r,b], [l,t,r,b], ...]
                     l,t,r,b: is pixel coordinates of left/top/right/bottom
 
-    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+    info['scores'] = [0.8, 0.7, ...]         predict scores
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -192,7 +192,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         if predict_info is None:
             return sample
         detections = []
-        for label, score, box in zip(predict_info['labels'], predict_info['confidence'], predict_info['boxes']):
+        for label, score, box in zip(predict_info['labels'], predict_info['scores'], predict_info['boxes']):
             if label is None:
                 break
             box = real_to_scale(ltrb_to_ltwh(box), self.image_size)
@@ -264,7 +264,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
           (-135 deg)|  (-45 deg)
                 (-90 deg)
 
-    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+    info['scores'] = [0.8, 0.7, ...]         predict scores
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -309,7 +309,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         if predict_info is None:
             return sample
         polygons = []
-        for label, score, rot_box in zip(predict_info['labels'], predict_info['confidence'], predict_info['rot_boxes']):
+        for label, score, rot_box in zip(predict_info['labels'], predict_info['scores'], predict_info['rot_boxes']):
             if label is None:
                 break
             polygon = [real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]
@@ -365,7 +365,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     info['polygons']:  [[(x1,y1),(x2,y2), ...], [(x1,y1), (x2,y2), ...], ...]
                     x,y: is pixel coordinates
 
-    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+    info['scores'] = [0.8, 0.7, ...]         predict scores
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -409,7 +409,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         if predict_info is None:
             return sample
         polygons = []
-        for label, score, polygon in zip(predict_info['labels'], predict_info['confidence'], predict_info['polygons']):
+        for label, score, polygon in zip(predict_info['labels'], predict_info['scores'], predict_info['polygons']):
             if label is None:
                 break
             polygon = [real_to_scale(polygon, self.image_size)]
@@ -475,7 +475,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
                  3|      |
                    ------               ]
 
-    info['confidence'] = [0.8, 0.7, ...]         predict confidence
+    info['scores'] = [0.8, 0.7, ...]         predict scores
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -691,6 +691,7 @@ class BaseLabelInfoList(list):
         Color is Split Type,
         pattern_shape is Image Size.
         '''
+        import plotly
         import plotly.express as px
         label_names = []
         split_types = []
@@ -702,7 +703,7 @@ class BaseLabelInfoList(list):
             label_names += labels
             split_types += len(labels) * [info.split_type]
             image_sizes += len(labels) * [info.image_size]
-
+        
         all_label_infos = list(zip(label_names, split_types, image_sizes))
         label_set = set(label_names)
         split_type_set = ('train', 'val', 'test')
@@ -721,7 +722,14 @@ class BaseLabelInfoList(list):
                     data['Split Type'] += [split_type]
                     data['Label Count'] += [count]
                     data['Image Size'] += [image_size]
-        fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type', pattern_shape='Image Size')
+        keys = ['Label Count','Image Size','Split Type','Label Name']
+        sort_list = [list(t) for t in zip(*sorted(zip(*[data[key] for key in keys]), reverse=True))]
+        for key, item in zip(keys, sort_list):
+            data[key] = item            
+        if int(plotly.__version__.split('.')[0]) >=5:
+            fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type', pattern_shape='Image Size')
+        else:
+            fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
         fig.show()
 
 
