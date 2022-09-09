@@ -280,8 +280,21 @@ class BaseDataset:
          """
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
 
-        imgs, infos = SqliteDltpParsing(path).to_dataset()
-        return cls(imgs, infos)
+        NAME_MATCH = {
+            'CLASSIFICATION': 'ClassificationDataset',
+            'OBJECT_DETECTION': 'ObjDetectionDataset',
+            'OBJECT_DETECTION_RECT2': 'ObjDetectionOrientedDataset',
+            'SEMANTIC_SEGMENTATION': 'SemanticSegmDataset',
+            'INSTANCE_SEGMENTATION_RECT1': 'InstanceSegmDataset',
+        }
+
+        db_data = SqliteDltpParsing(path).obj_from_dltp()
+        method = db_data['project']['method'][0]
+        if NAME_MATCH[method] == cls.__name__:
+            imgs, infos = SqliteDltpParsing(path).to_dataset()
+            return cls(imgs, infos)
+        else:
+            raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
 
     def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
         """

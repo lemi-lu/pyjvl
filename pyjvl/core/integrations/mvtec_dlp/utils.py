@@ -317,7 +317,8 @@ class SqliteDltpParsing:
             single_img_info['labels'] = [all_labels[idx]]
             if len(image_splits_mapping_type) > 0 and all_imgs_id[idx] in image_splits_mapping_iid:
                 single_img_info = ClassificationLabelInfo(single_img_info)
-                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[all_imgs_id[idx]-1]]
+                iid_index = image_splits_mapping_iid.index(all_imgs_id[idx])
+                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             infos.append(single_img_info)
 
         return imgs, infos
@@ -1539,6 +1540,8 @@ class SqliteDltpGenerator:
         import shutil
         import os.path as osp
 
+        if not os.path.isabs(save_dltp_path):
+            save_dltp_path = os.path.join(os.getcwd(), save_dltp_path)
         ref_dltp_module = osp.abspath(osp.join(osp.abspath(osp.dirname(osp.realpath(__file__))),
                                                "reference_template.dltp"))
         shutil.copy(ref_dltp_module, save_dltp_path)
