@@ -90,8 +90,11 @@ class ClassificationLabelInfo(BaseLabelInfo):
         '''
         info = super().from_sample(sample, dataset_info)
         labels = []
-        for i in sample.ground_truth.classifications:
-            labels.append(i.label)
+        if sample.ground_truth.__class__.__name__ == 'Classification':
+            labels.append(sample.ground_truth.label)
+        else:
+            for i in sample.ground_truth.classifications:
+                labels.append(i.label)
         info['labels'] = labels
         return cls(info)
 

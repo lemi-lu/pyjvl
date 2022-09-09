@@ -64,7 +64,7 @@ class BaseEval:
         '''
         results = self._eval(fields, confidence, iou)
         report = results.report()
-        pd_data = pd.DataFrame.from_dict(report).T
+        pd_data = pd.DataFrame.from_dict(report).round(2)
         return pd_data
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
@@ -110,11 +110,11 @@ class SingleClassificationEval(BaseEval):
         '''
         show_table_rusult from result
         '''
-        pd_data = super().get_table_result(fields=fields, confidence=confidence)
+        pd_data = super().get_table_result(fields=fields, confidence=confidence).T
         pd_data.loc['accuracy', 'precision'] = ''
         pd_data.loc['accuracy', 'recall'] = ''
         pd_data.loc['accuracy', 'support'] = pd_data.loc['macro avg', 'support']
-        return pd_data
+        return pd_data.T.round(2)
 
     def show_pr_curve(self, fields='test', classes=None, iou=0.5):
         '''
@@ -242,9 +242,9 @@ class SemanticSegmEval(BaseEval):
         '''
         show_table_rusult from result
         '''
-        result = super().get_table_result(fields=fields, confidence=None, iou=iou)
+        result = super().get_table_result(fields=fields, confidence=None, iou=iou).T
         result = add_iou_columns(self.session.view, result)
-        return result
+        return result.T.round(2)
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
         '''

@@ -76,6 +76,25 @@ class BaseDataset:
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
 
+    def filter_by_fiftyone_selected(self):
+        from pathlib import Path
+        from ..integrations.fiftyone.utils import get_session, get_session_info
+        session = get_session()
+        idxs = []
+        if session.view is None:
+            raise ValueError("No data is selected, please select data in fiftyone first")
+        for sample in session.view:
+            idx = self.imgs.index(Path(sample.filepath))
+            idxs.append(idx)
+        new_dataset = self.filter_by_idxs(idxs)
+        return new_dataset
+
+    def update_from_dltp(self, dltp_path):
+        new_dataset = self.from_dltp(dltp_path)
+        for img, info in zip(new_dataset.imgs, new_dataset.infos):
+            self.infos[self.imgs.index(img)] = info
+        self.show()
+
     def random_split(self, train_pct=0.6, val_pct=0.2):
         '''
         The data set will be divided into three parts: train | val | test
