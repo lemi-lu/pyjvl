@@ -261,8 +261,8 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
                 \   |  /
                  \  | /
         (180 deg)---|----> x (0 deg)
-                  / | \
-                 /  |  \
+                  / | \\
+                 /  |  \\
           (-135 deg)|  (-45 deg)
                 (-90 deg)
 
