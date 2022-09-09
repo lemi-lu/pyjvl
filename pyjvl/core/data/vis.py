@@ -257,7 +257,8 @@ class DatasetVis:
             self.labelset_selector])
 
     def _select_dataset(self):
-        def _filter_func(img, info):
+        def _filter_func(item):
+            info = item['info']
             if info.split_type not in self.selected_splitset:
                 return False
             labels = info['labels'] if info['labels'] else ['background']

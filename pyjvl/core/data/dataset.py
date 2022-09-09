@@ -85,14 +85,25 @@ class BaseDataset:
         assert train_pct + val_pct <= 1.0
         self.infos.random_split(train_pct=train_pct, val_pct=val_pct)
 
+    def _get_base_item(self, idx):
+        item = {}
+        item['img_path'] = self.imgs[idx]
+        item['info'] = self.infos[idx]
+        item['index'] = idx
+        item['predict_info'] = None
+        if self.predict_infos is not None:
+            item['predict_info'] = self.predict_infos[idx]
+        return item
+
     def split_by_func(self, func):
         '''
         divide training sets according to user-defined functions
-        ie: func(img, info):
+        ie: func(item):
                 return random.choice(['train', 'val', 'test'])
         '''
-        for img, info in self.imgs, self.infos:
-            info.split_type = func(img, info)
+        for i in range(len(self)):
+            info = self.infos[i]
+            info.split_type = func(self._get_base_item(i))
 
     def update(self, other):
         pass
@@ -113,23 +124,17 @@ class BaseDataset:
         return item (dict):
             {'img': img,
              'info': info,
-             'idx': idx,
+             'index': index,
              'img_path': img_path,
              'predict_info': pinfo,
              ...}
         '''
-        img, info = self.imgs[idx], self.infos[idx]
-        info = deepcopy(info)
-        img_path = None
+        img = self.imgs[idx]
         if isinstance(img, (str, Path)):
-            img_path = img
-            img = open_img(img_path, self.color_mode)
-        pinfo = None
-        if self.predict_infos is not None:
-            pinfo = self.predict_infos[idx]
-            pinfo = deepcopy(pinfo)
-        item = {'img': img, 'info': info, 'predict_info': pinfo,
-                'idx': idx, 'img_path': img_path}
+            img = open_img(img, self.color_mode)
+        item = self._get_base_item(idx)
+        item = deepcopy(item)
+        item['img'] = img
         item = self._do_numpy_tfms(item)
         item_t = self._to_tensor(item)
         item_t = self._do_tensor_tfms(item_t)
@@ -162,22 +167,11 @@ class BaseDataset:
         in:
             func (callable): return True for items that need to be retained.
 
-                eg: def filter_func(img_path, info):
-                        return info.split_type == 'val'
+                eg: def filter_func(item):
+                        return item['info'].split_type == 'val'
         '''
-        data = deepcopy(self)
-
-        def _warp_func(item):
-            return func(item[0], item[1])
-
-        try:
-            imgs, infos = zip(*filter(_warp_func, zip(data.imgs, data.infos)))
-            data.imgs = list(imgs)
-            data.infos = self.infos.__class__(infos)
-        except ValueError:
-            data.imgs.clear()
-            data.infos.clear()
-        return data
+        idxs = [i for i in range(len(self)) if func(self._get_base_item(i))]
+        return self.filter_by_idxs(idxs)
 
     def filter_by_split_type(self, split_type):
         '''
@@ -188,7 +182,7 @@ class BaseDataset:
         '''
         assert split_type in ['train', 'val', 'test']
 
-        data = self.filter_by_func(lambda _, info: info.split_type == split_type)
+        data = self.filter_by_func(lambda item: item['info'].split_type == split_type)
         if len(data) == 0:
             print(f'{split_type} dataset is empty!')
         return data
@@ -199,11 +193,10 @@ class BaseDataset:
         in:
             func (callable): return True for items that need to be retained.
 
-                eg: def filter_func(img_path, info):
-                        return info.split_type == 'val'
+                eg: def filter_func(item):
+                        return item['info'].split_type == 'val'
         '''
-        idxs = [i for i, (img_path, info) in enumerate(zip(self.imgs, self.infos))
-                if func(img_path, info)]
+        idxs = [i for i in range(len(self)) if func(self._get_base_item(i))]
         return idxs
 
     def filter_by_idxs(self, idxs):
@@ -218,9 +211,14 @@ class BaseDataset:
             infos = [data.infos[i] for i in idxs]
             data.imgs = list(imgs)
             data.infos = self.infos.__class__(infos)
+            if data.predict_infos is not None:
+                pinfos = [data.predict_infos[i] for i in idxs]
+                data.predict_infos = self.predict_infos.__class__(pinfos)
         else:
             data.imgs.clear()
             data.infos.clear()
+            if data.predict_infos is not None:
+                data.predict_infos.clear()
         return data
 
     def sorted(self, func=None, reverse=False):
@@ -229,20 +227,18 @@ class BaseDataset:
             reverse flag can be set to request the result in descending order.
 
             eg:
-            def func(img_path, info):
-                return osp.basename(img_path)
+            def func(item):
+                return osp.basename(item['img_path'])
         '''
 
-        def _sort_func(item):
-            if func:
-                return func(item[0], item[1])
-            return item[0].name
-
         data = deepcopy(self)
-        imgs, infos = zip(*sorted(zip(self.imgs, self.infos), key=_sort_func, reverse=reverse))
-        data.imgs = list(imgs)
-        data.infos = self.infos.__class__(infos)
-        return data
+        def _sort_func(i):
+            if func is not None:
+                return func(self._get_base_item(i))
+            return self.imgs[i].name
+
+        idxs = sorted(list(range(len(self))),  key=_sort_func, reverse=reverse)
+        return self.filter_by_idxs(idxs)
 
     @classmethod
     def from_folders(cls, folders, recurse=True, followlinks=True):
