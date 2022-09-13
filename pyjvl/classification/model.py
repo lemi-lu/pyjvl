@@ -2,9 +2,10 @@
 Copyright (C) 2022 JABIL
 
 '''
+from copy import deepcopy
 from enum import Enum
 from types import FunctionType
-from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence
+from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence, List, Dict
 
 import numpy as np
 import torch
@@ -12,8 +13,11 @@ import torch.nn.functional as F
 import torchmetrics
 from torch import Tensor
 from torch import nn
+from torch.utils.data import DataLoader
 from torchmetrics import Metric, F1Score, Accuracy
+from tqdm import auto
 
+from pyjvl import ClassificationDataset
 from pyjvl.classification.backbones import CLASSIFIER_BACKBONES
 from pyjvl.classification.heads import CLASSIFIER_HEADS
 from pyjvl.core.data import DatasetInfo
@@ -202,3 +206,38 @@ class Classifier(GeneralModel):
         x = x.to(self.device)
         outputs = self(x)
         return self.__class__.post_process(outputs, self.multi_label)
+
+    def _predict_dataloader(self, dataloader: DataLoader, topk, **kwargs) -> List[Dict]:
+        outputs = []
+        for images, infos in auto.tqdm(dataloader):
+            images = images.to(self.device)
+            outs = self.predict(images, **kwargs)
+            topk_scores, topk_indices = torch.topk(outs, topk, dim=-1)
+            for bi in range(len(outs)):
+                pred = {"labels": [self.labelset[int(idx)] for idx in topk_indices[bi]],
+                        "scores": [float(sc) for sc in topk_scores[bi]]}
+                outputs.append(pred)
+        return outputs
+
+    def predict_dataset(self, dataset: ClassificationDataset,
+                        bs=2,
+                        num_workers=4,
+                        topk=-1,
+                        **kwargs):
+        tmp_dataset = deepcopy(dataset)
+        for info in tmp_dataset.infos:
+            info.split_type = "val"
+
+        dm = tmp_dataset.to_data_module(bs, num_workers=num_workers)
+
+        if topk == -1:
+            topk = len(self.labelset)
+        predict_outputs = self._predict_dataloader(dm.val_dataloader(), topk, **kwargs)
+
+        new_infos = []
+        for info, po in zip(dataset.infos, predict_outputs):
+            po_info = deepcopy(info)
+            po_info.update(po)
+            new_infos.append(po_info)
+        dataset.predict_infos = new_infos
+        return dataset

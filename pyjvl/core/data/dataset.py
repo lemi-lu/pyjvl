@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import os
 import numpy as np
 from pathlib import Path
 from copy import deepcopy
@@ -202,8 +203,6 @@ class BaseDataset:
         assert split_type in ['train', 'val', 'test']
 
         data = self.filter_by_func(lambda item: item['info'].split_type == split_type)
-        if len(data) == 0:
-            print(f'{split_type} dataset is empty!')
         return data
 
     def find_idxs(self, func):
@@ -329,9 +328,10 @@ class BaseDataset:
                             1 : image base path relative to the project folders (default)
                             2 : no image base path: all images are stored with their absolute paths
                             3 : absolute image base path
-         """
+        """
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path, image_base_path_mode)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
