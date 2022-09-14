@@ -25,8 +25,8 @@ def test_initialize():
     data_info = DatasetInfo(["a", "b", "c"])
 
     model = YOLOX(data_info)
-    assert len(model.feature_names) == 4
-    assert len(model.feature_strides) == 4
+    assert len(model.feature_names) == 3
+    assert len(model.feature_strides) == 3
     print(model.feature_names)
     print(model.feature_strides)
 

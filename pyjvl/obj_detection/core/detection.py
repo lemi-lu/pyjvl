@@ -25,7 +25,6 @@ class Detection(GeneralModel):
                  out_channel: int = 256,
                  last_maxpool: bool = True,
                  pretrained: Union[bool, str] = True,
-                 loss_fn=None,
                  learning_rate: float = None,
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
@@ -34,7 +33,7 @@ class Detection(GeneralModel):
         if metrics is None:
             metrics = MeanAveragePrecision()
 
-        super().__init__(loss_fn, learning_rate, optimizer, lr_scheduler, metrics)
+        super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
         self.labelset = data_info.labelset
         self.multi_label = data_info.multi_label
         self.num_classes = len(self.labelset)

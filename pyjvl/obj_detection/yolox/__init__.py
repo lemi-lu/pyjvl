@@ -1,1 +1,1 @@
-from .model import YOLOX
+from .yolox import YOLOX

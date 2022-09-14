@@ -23,6 +23,7 @@ from pyjvl.classification.heads import CLASSIFIER_HEADS
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.model import GeneralModel
 from pyjvl.core.registry import Registry
+from pyjvl.core.utilities.apply_func import get_callable_dict
 
 
 class OutputKeys(Enum):
@@ -46,16 +47,15 @@ class Classifier(GeneralModel):
                  head: Union[str, FunctionType, nn.Module] = "linear",
                  pool_type: Optional[str] = "avg",
                  pretrained: Union[bool, str] = True,
-                 loss_fn=None,
                  learning_rate: float = None,
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None):
         self.save_hyperparameters()
 
-        metrics, loss_fn = self._build(len(data_info.labelset), loss_fn, metrics, data_info.multi_label)
+        metrics = self._build(len(data_info.labelset), metrics, data_info.multi_label)
 
-        super().__init__(loss_fn, learning_rate, optimizer, lr_scheduler, metrics)
+        super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
 
         assert data_info is not None, "The `data_info` can not be None"
 
@@ -84,7 +84,6 @@ class Classifier(GeneralModel):
     def _build(
             self,
             num_classes: int,
-            loss_fn: Optional[Callable] = None,
             metrics: Union[Metric, Mapping, Sequence, None] = None,
             multi_label: bool = False,
     ):
@@ -92,10 +91,9 @@ class Classifier(GeneralModel):
         if metrics is None:
             metrics = F1Score(num_classes) if (multi_label and num_classes) else Accuracy()
 
-        if loss_fn is None:
-            loss_fn = F.binary_cross_entropy_with_logits if multi_label else F.cross_entropy
-
-        return metrics, loss_fn
+        loss_fn = F.binary_cross_entropy_with_logits if multi_label else F.cross_entropy
+        self.loss_fn = get_callable_dict(loss_fn)
+        return metrics
 
     def to_target_format(self, x: Tensor, y: Any) -> Any:
         if not self.multi_label:

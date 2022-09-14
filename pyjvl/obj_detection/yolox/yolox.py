@@ -11,7 +11,7 @@ from torch import nn, Tensor
 from torchmetrics.detection import MeanAveragePrecision
 
 from pyjvl.core.data import DatasetInfo
-from pyjvl.obj_detection.core.model import Detection
+from pyjvl.obj_detection.core.detection import Detection
 from .backbones import YOLOX_BACKBONES
 from .yolox_head import YOLOXHead
 from ...core.registry import Registry
@@ -34,7 +34,6 @@ class YOLOX(Detection):
                  loss_iou_w: float = 5.0,
                  loss_cls_w: float = 1.0,
                  loss_obj_w: float = 1.0,
-                 loss_fn=None,
                  optimizer="AdamW",
                  lr_scheduler=None,
                  metrics=None,
@@ -43,7 +42,7 @@ class YOLOX(Detection):
         self.save_hyperparameters()
 
         super().__init__(data_info, backbone, out_indices, out_channel, last_maxpool,
-                         pretrained, loss_fn,
+                         pretrained,
                          learning_rate, optimizer, lr_scheduler, metrics)
 
         head_kwargs = {"depthwise": depthwise,

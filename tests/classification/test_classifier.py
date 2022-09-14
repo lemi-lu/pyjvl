@@ -69,9 +69,9 @@ def test_train_with_dltp(dltp_dir):
     data.imgs = [dltp_dir / img_path for img_path in data.imgs]
     data.random_split()
 
-    def resize_to_32(img, info):
-        img = cv2.resize(img, (32, 32))
-        return img, info
+    def resize_to_32(item):
+        item['img'] = cv2.resize(item['img'], (32, 32))
+        return item
 
     tfms = [resize_to_32]
     data.set_numpy_tfms(tfms, tfms)

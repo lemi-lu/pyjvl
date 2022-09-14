@@ -25,14 +25,12 @@ class GeneralModel(pl.LightningModule):
     lr_schedulers_registry: Registry = _SCHEDULERS_REGISTRY
 
     def __init__(self,
-                 loss_fn=None,
                  learning_rate: float = None,
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None,
                  ):
         super().__init__()
-        self.loss_fn = {} if loss_fn is None else get_callable_dict(loss_fn)
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
 
