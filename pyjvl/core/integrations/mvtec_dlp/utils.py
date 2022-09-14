@@ -692,114 +692,6 @@ class SqliteDltpGenerator:
         self.cursor.close()
         self.conn.close()
 
-    def inserttable_project(self, pid, name, description, method, file_path, image_base_path,
-                            export_path, creation_time, modification_time, program_version, extra_data):
-        insert_sql = """
-            insert into project(id, name, description, method, file_path, image_base_path,
-                                export_path, creation_time, modification_time, program_version, extra_data)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, str(name), str(description), method, str(file_path), str(image_base_path),
-                                         str(export_path), creation_time, modification_time, str(program_version),
-                                         extra_data))
-        self.conn.commit()
-        # print('insert table project data successful')
-
-    def inserttable_images(self, pid, url, extra_data='', project_id=1):
-        insert_sql = """
-            insert into images(id, project_id, url, extra_data)
-            VALUES(?, ?, ?, ?)
-        """
-        url = str(url).replace('\\', '/')
-        self.cursor.execute(insert_sql, (pid, project_id, str(url), extra_data))
-        self.conn.commit()
-        # print('insert table images data successful')
-
-    def inserttable_labelclasses(self, pid, name, color, project_id=1, shortcut='', halcon_id=-1):
-        insert_sql = """
-            insert into labelclasses(id, project_id, name, color, shortcut, halcon_id)
-            VALUES(?, ?, ?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, project_id, str(name), str(color), str(shortcut), halcon_id))
-        self.conn.commit()
-        # print('insert table labelclasses data successful')
-
-    def inserttable_image_labels(self, image_id, labelclass_id):
-        insert_sql = """
-            insert into image_labels(image_id, labelclass_id)
-            VALUES('%s', '%s')
-        """ % (image_id, labelclass_id)
-        self.cursor.execute(insert_sql)
-        self.conn.commit()
-        # print('insert table image_labels data successful')
-
-    def inserttable_labels(self, image_id, labelclass_id, region, regiontype=1, ordinal_index=-1):
-
-        insert_sql = """
-            insert into labels(image_id, labelclass_id, regiontype, region, ordinal_index)
-            VALUES(?, ?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (image_id, labelclass_id, regiontype, region, ordinal_index))
-        self.conn.commit()
-        # print('insert table labels data successful')
-
-    def inserttable_image_splits(self, pid, name, comment, seed_rand,  train_percentage, validation_percentage,
-                                 is_generated, project_id=1):
-        insert_sql = """
-            insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, project_id, str(name), str(comment), seed_rand, float(train_percentage),
-                                         float(validation_percentage), is_generated))
-        self.conn.commit()
-        # print('insert table image_splits data successful')
-
-    def inserttable_image_splits_mapping(self, image_id, mapping_type, split_id=1, project_id=1):
-        insert_sql = """
-            insert into image_splits_mapping(split_id, image_id, project_id, type)
-            VALUES("%s", "%s", "%s", "%s")
-        """ % (split_id, image_id, project_id, mapping_type)
-        self.cursor.execute(insert_sql)
-        self.conn.commit()
-        # print('insert table labels data successful')
-
-    def inserttable_label_custom_data(self, pid, label_id, key, value):
-        insert_sql = """
-            insert into label_custom_data(id, label_id, key, value)
-            VALUES(?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, label_id, str(key), value))
-        self.conn.commit()
-        # print('insert table label custom data data successful')
-
-    def inserttable_label_class_custom_data(self, pid, labelclass_id, key, value):
-        insert_sql = """
-            insert into label_custom_data(id, labelclass_id, key, value)
-            VALUES(?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, labelclass_id, str(key), value))
-        self.conn.commit()
-        # print('insert table label class custom data data successful')
-
-    def inserttable_image_filters(self, pid, project_id, name, expression):
-        insert_sql = """
-            insert into image_filters(id, project_id, name, expression)
-            VALUES(?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, project_id, str(name), expression))
-        self.conn.commit()
-        # print('insert table image filters data successful')
-
-    def inserttable_image_custom_data(self, pid, image_id, key, value):
-        insert_sql = """
-            insert into image_filters(id, image_id, key, value)
-            VALUES(?, ?, ?, ?)
-        """
-        self.cursor.execute(insert_sql, (pid, image_id, str(key), value))
-        self.conn.commit()
-        # print('insert table image custom data data successful')
-
-
     def deletetable_project(self):
         delete_sql = """
             delete from project
@@ -912,23 +804,42 @@ class SqliteDltpGenerator:
         self.deletetable_labels()
         self.deletetable_project()
 
-    def batch_inserttable_images(self, images_pid, images_url, images_extra_data):
+    def batch_inserttable_images(self, images_pid, images_url, images_extra_data, project_id=1):
         # for table images
         # table header format: id project_id(default=1) url extra_data(default='')
+        data_list = []
         for idx in range(len(images_url)):
             pid, url, extra_data = images_pid[idx], images_url[idx], images_extra_data[idx]
-            self.inserttable_images(pid, url, extra_data)
+            url = str(url).replace('\\', '/')
+            data_list.append((pid, project_id, url, extra_data))
+
+        insert_sql = """
+            insert into images(id, project_id, url, extra_data)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table images data successful')
 
     def batch_inserttable_image_labelss(self, images_pid, image_labels_labelclas_id):
         # for table image_labels
         # table header format: id image_id  labelclass_id
+        data_list = []
         for idx in range(len(image_labels_labelclas_id)):
             image_id, labelclass_id = images_pid[idx], image_labels_labelclas_id[idx]
-            self.inserttable_image_labels(image_id, labelclass_id)
+            data_list.append((image_id, labelclass_id))
+        insert_sql = """
+            insert into image_labels(image_id, labelclass_id)
+            VALUES(?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table image_labels data successful')
 
     def batch_inserttable_image_custom_data(self, parse_parent_dltp):
         # for table image custom data
         # table header format: id, image_id, key, value
+        data_list = []
         image_custom_data_data = parse_parent_dltp.parse_image_custom_data()
         if len(image_custom_data_data['id']) > 0:
             for idx in range(len(image_custom_data_data['id'])):
@@ -936,12 +847,21 @@ class SqliteDltpGenerator:
                 image_custom_data_image_id = image_custom_data_data['image_id'][idx]
                 image_custom_data_key = image_custom_data_data['key'][idx]
                 image_custom_data_value = image_custom_data_data['value'][idx]
-                self.inserttable_image_custom_data(image_custom_data_id, image_custom_data_image_id, image_custom_data_key,
-                                                   image_custom_data_value)
+                data_list.append((image_custom_data_id, image_custom_data_image_id, image_custom_data_key,
+                                  image_custom_data_value))
+
+        insert_sql = """
+            insert into image_custom_data(id, image_id, key, value)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table image custom data data successful')
 
     def batch_inserttable_image_filters(self, parse_parent_dltp):
         # for table image filters
         # table header format: id, project_id, name, expression
+        data_list = []
         image_filters_data = parse_parent_dltp.parse_image_filters()
         if len(image_filters_data['id']) > 0:
             for idx in range(len(image_filters_data['id'])):
@@ -949,25 +869,43 @@ class SqliteDltpGenerator:
                 image_filters_project_id = image_filters_data['project_id'][idx]
                 image_filters_name = image_filters_data['name'][idx]
                 image_filters_expression = image_filters_data['expression'][idx]
-                self.inserttable_image_filters(image_filters_id, image_filters_project_id, image_filters_name,
-                                               image_filters_expression)
+                data_list.append((image_filters_id, image_filters_project_id, image_filters_name,
+                                  image_filters_expression))
+
+        insert_sql = """
+            insert into image_filters(id, project_id, name, expression)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table image filters data successful')
+
 
     def batch_inserttable_label_class_custom_data(self, parse_parent_dltp):
         # for table label class custom data
         # table header format: id, labelclass_id, key, value
         label_class_custom_data_data = parse_parent_dltp.parse_label_class_custom_data()
         if len(label_class_custom_data_data['id']) > 0:
+            data_list = []
             for idx in range(len(label_class_custom_data_data['id'])):
                 label_class_custom_data_id = label_class_custom_data_data['id'][idx]
                 label_class_custom_data_label_id = label_class_custom_data_data['labelclass_id'][idx]
                 label_class_custom_data_key = label_class_custom_data_data['key'][idx]
                 label_class_custom_data_value = label_class_custom_data_data['value'][idx]
-                self.inserttable_label_custom_data(label_class_custom_data_id, label_class_custom_data_label_id,
-                                                   label_class_custom_data_key, label_class_custom_data_value)
+                data_list.append((label_class_custom_data_id, label_class_custom_data_label_id,
+                                  label_class_custom_data_key, label_class_custom_data_value))
+            insert_sql = """
+                insert into label_class_custom_data(id, labelclass_id, key, value)
+                VALUES(?, ?, ?, ?)
+            """
+            self.cursor.executemany(insert_sql, data_list)
+            self.conn.commit()
+            # print('batch insert table label class custom data data successful')
 
     def batch_inserttable_label_custom_data(self, parse_parent_dltp):
         # for table label custom data
         # table header format: id, label_id, key, value
+        data_list = []
         label_custom_data_data = parse_parent_dltp.parse_label_custom_data()
         if len(label_custom_data_data['id']) > 0:
             for idx in range(len(label_custom_data_data['id'])):
@@ -975,8 +913,16 @@ class SqliteDltpGenerator:
                 label_custom_data_label_id = label_custom_data_data['label_id'][idx]
                 label_custom_data_key = label_custom_data_data['key'][idx]
                 label_custom_data_value = label_custom_data_data['value'][idx]
-                self.inserttable_label_custom_data(label_custom_data_id, label_custom_data_label_id,
-                                                   label_custom_data_key, label_custom_data_value)
+                data_list.append((label_custom_data_id, label_custom_data_label_id, label_custom_data_key,
+                                  label_custom_data_value))
+        insert_sql = """
+            insert into label_custom_data(id, label_id, key, value)
+            VALUES(?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table label custom data data successful')
+
 
     def batch_inserttable_project(self, parse_parent_dltp=None, image_base_path=None, method=None, creation_time=None,
                                   modification_time=None, name=None):
@@ -985,6 +931,7 @@ class SqliteDltpGenerator:
         if parse_parent_dltp is not None:
             project_data = parse_parent_dltp.parse_project()
             if len(project_data['id']) > 0:
+                data_list = []
                 for idx in range(len(project_data['id'])):
                     project_id = project_data['id'][idx]
                     project_name = project_data['name'][idx]
@@ -997,10 +944,18 @@ class SqliteDltpGenerator:
                     project_modification_time = project_data['modification_time'][idx]
                     project_program_version = project_data['program_version'][idx]
                     project_extra_data = project_data['extra_data'][idx]
-                    self.inserttable_project(project_id, project_name, project_description, project_method,
-                                             project_file_path, project_image_base_path, project_export_path,
-                                             project_creation_time, project_modification_time, project_program_version,
-                                             project_extra_data)
+                    data_list.append((project_id, project_name, project_description, project_method, project_file_path,
+                                      project_image_base_path, project_export_path, project_creation_time,
+                                      project_modification_time, project_program_version, project_extra_data))
+                insert_sql = """
+                    insert into project(id, name, description, method, file_path, image_base_path,
+                                        export_path, creation_time, modification_time, program_version, extra_data)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table project data successful')
+
         else:
             project_id = 1
             project_name = name
@@ -1009,38 +964,57 @@ class SqliteDltpGenerator:
             project_export_path = None
             project_program_version = '0.6.3'
             project_extra_data = None
-            self.inserttable_project(project_id, project_name, project_description, method, project_file_path,
-                                     image_base_path, project_export_path, creation_time, modification_time,
-                                     project_program_version, project_extra_data)
+            insert_sql = """
+                insert into project(id, name, description, method, file_path, image_base_path,
+                                    export_path, creation_time, modification_time, program_version, extra_data)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            self.cursor.execute(insert_sql,
+                                (project_id, str(name), str(project_description), method, str(project_file_path),
+                                 str(image_base_path), str(project_export_path), creation_time, modification_time,
+                                 str(project_program_version), project_extra_data))
+            self.conn.commit()
+            # print('insert table project data successful')
 
-    def batch_inserttable_image_splits_mapping_type(self, images_pid, image_splits_mapping_type, parse_parent_dltp):
+    def batch_inserttable_image_splits_mapping_type(self, images_pid, image_splits_mapping_type, parse_parent_dltp,
+                                                    split_id=1, project_id=1):
         # for table image splits mapping type
         # table header format: split_id image_id project_id type
         if parse_parent_dltp is not None:
             if len(image_splits_mapping_type) > 0:
-                for idx in range(len(image_splits_mapping_type)):
-                    mapping_type = image_splits_mapping_type[idx]
-                    image_id = images_pid[idx]
-                    self.inserttable_image_splits_mapping(image_id, mapping_type)
-            else:
                 image_splits_mapping_data = parse_parent_dltp.parse_image_splits_mapping()
                 if len(image_splits_mapping_data['image_id']) > 0:
+                    data_list = []
                     for idx in range(len(image_splits_mapping_data['image_id'])):
                         image_splits_mapping_split_id = image_splits_mapping_data['split_id'][idx]
                         image_splits_mapping_image_id = image_splits_mapping_data['image_id'][idx]
                         image_splits_mapping_project_id = image_splits_mapping_data['project_id'][idx]
                         image_splits_mapping_type = image_splits_mapping_data['type'][idx]
-                        self.inserttable_image_splits_mapping(image_splits_mapping_image_id, image_splits_mapping_type,
-                                                              image_splits_mapping_split_id,
-                                                              image_splits_mapping_project_id)
+                        data_list.append((image_splits_mapping_split_id, image_splits_mapping_image_id,
+                                          image_splits_mapping_project_id, image_splits_mapping_type))
+                    insert_sql = """
+                        insert into image_splits_mapping(split_id, image_id, project_id, type)
+                        VALUES(?, ?, ?, ?)
+                    """
+                    self.cursor.executemany(insert_sql, data_list)
+                    self.conn.commit()
+                    # print('batch insert table labels data successful')
         else:
             if len(image_splits_mapping_type) > 0:
+                data_list = []
                 for idx in range(len(image_splits_mapping_type)):
                     mapping_type = image_splits_mapping_type[idx]
                     image_id = images_pid[idx]
-                    self.inserttable_image_splits_mapping(image_id, mapping_type)
+                    data_list.append((split_id, image_id, project_id, mapping_type))
+                insert_sql = """
+                    insert into image_splits_mapping(split_id, image_id, project_id, type)
+                    VALUES(?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table labels data successful')
 
-    def batch_inserttable_image_splits(self, image_splits_mapping_type, parse_parent_dltp):
+    def batch_inserttable_image_splits(self, image_splits_mapping_type, parse_parent_dltp, project_id=1):
         import time
         # for table image splits
         # table header format: pid, project_id, name, comment, seed_rand,  train_percentage,
@@ -1049,6 +1023,7 @@ class SqliteDltpGenerator:
             image_splits_data = parse_parent_dltp.parse_image_splits()
             image_splits_id_list = image_splits_data['id']
             if len(image_splits_id_list) > 0:
+                data_list = []
                 for idx in range(len(image_splits_id_list)):
                     image_splits_pid = image_splits_data['id'][idx]
                     image_splits_name = image_splits_data['name'][idx]
@@ -1057,12 +1032,20 @@ class SqliteDltpGenerator:
                     image_splits_train_percentage = image_splits_data['train_percentage'][idx]
                     image_splits_validation_percentage = image_splits_data['validation_percentage'][idx]
                     image_splits_is_generated = image_splits_data['is_generated'][idx]
-                    self.inserttable_image_splits(image_splits_pid, image_splits_name, image_splits_comment,
-                                                  image_splits_seed_rand, image_splits_train_percentage,
-                                                  image_splits_validation_percentage, image_splits_is_generated)
+                    data_list.append((image_splits_pid, project_id, image_splits_name, image_splits_comment,
+                                      image_splits_seed_rand, image_splits_train_percentage,
+                                      image_splits_validation_percentage, image_splits_is_generated))
+
+                insert_sql = """
+                    insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table image_splits data successful')
         else:
             if len(image_splits_mapping_type) > 0:
-                timeinfo = time.strftime("%Y%m%d %H%M%S",time.localtime()).split(' ')
+                timeinfo = time.strftime("%Y%m%d %H%M%S", time.localtime()).split(' ')
                 image_splits_pid = 1
                 image_splits_name = "Split" + "_" + timeinfo[0] + "_" + timeinfo[1]
                 image_splits_comment = 'split data'
@@ -1070,25 +1053,54 @@ class SqliteDltpGenerator:
                 image_splits_train_percentage = image_splits_mapping_type.count(0)/len(image_splits_mapping_type)
                 image_splits_validation_percentage = image_splits_mapping_type.count(1)/len(image_splits_mapping_type)
                 image_splits_is_generated = 1
-                self.inserttable_image_splits(image_splits_pid, image_splits_name, image_splits_comment,
-                                              image_splits_seed_rand, image_splits_train_percentage,
-                                              image_splits_validation_percentage, image_splits_is_generated)
+                insert_sql = """
+                    insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                """
+                self.cursor.execute(insert_sql, (image_splits_pid, project_id, str(image_splits_name),
+                                                 str(image_splits_comment), image_splits_seed_rand,
+                                                 float(image_splits_train_percentage),
+                                                 float(image_splits_validation_percentage), image_splits_is_generated))
+                self.conn.commit()
+                # print('insert table image_splits data successful')
 
-    def batch_inserttable_labelclasses(self, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color):
+    def batch_inserttable_labelclasses(self, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color,
+                                       project_id=1, shortcut='', halcon_id=-1):
         # for table labelclasses
         # table header format： id project_id(default=1), name, color shortcut(default=''), halcon_id(default=-1)
+        data_list = []
         for idx in range(len(final_labelclasses_id)):
             pid = final_labelclasses_id[idx]
             color = final_labelclasses_color[idx]
             name = final_labelclasses_name[idx]
-            self.inserttable_labelclasses(pid, name, color)
+            data_list.append((pid, project_id, name, color, shortcut, halcon_id))
 
-    def batch_inserttable_labelss(self, images_pid, labels_labelclass_id, labels_region):
+        insert_sql = """
+            insert into labelclasses(id, project_id, name, color, shortcut, halcon_id)
+            VALUES(?, ?, ?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table labelclasses data successful')
+
+
+    def batch_inserttable_labelss(self, images_pid, labels_labelclass_id, labels_region, regiontype=1,
+                                  ordinal_index=-1):
         # for table labels
         # table header format: id image_id  labelclass_id, regiontype reion ordinal_index
+        data_list = []
         for idx in range(len(images_pid)):
             image_id, labelclass_id, region = images_pid[idx], labels_labelclass_id[idx], labels_region[idx]
-            self.inserttable_labels(image_id, labelclass_id, region)
+            data_list.append((image_id, labelclass_id, regiontype, region, ordinal_index))
+
+        insert_sql = """
+            insert into labels(image_id, labelclass_id, regiontype, region, ordinal_index)
+            VALUES(?, ?, ?, ?, ?)
+        """
+        self.cursor.executemany(insert_sql, data_list)
+        self.conn.commit()
+        # print('batch insert table labels data successful')
+
 
     @staticmethod
     def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode):
