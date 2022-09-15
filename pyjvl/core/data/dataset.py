@@ -40,7 +40,6 @@ class BaseDataset:
                        ObjDetectionOrientedLabelInfoList,
                        InstanceSegmLabelInfoList,
                        SemanticSegmLabelInfoList)
-        predict_infos: same as infos
         color_mode: one of [None, 'L', 'RGB']
         '''
         assert imgs is not None
@@ -50,12 +49,10 @@ class BaseDataset:
         if isinstance(imgs, tuple):
             imgs = list(imgs)
         self.imgs = imgs
-        self.predict_infos = None
 
         if infos is None:
             infos = [None] * len(imgs)
         self.infos = infos
-        self.predict_infos = None
 
         assert len(self.imgs) == len(self.infos)
 
@@ -110,9 +107,6 @@ class BaseDataset:
         item['img_path'] = self.imgs[idx]
         item['info'] = self.infos[idx]
         item['index'] = idx
-        item['predict_info'] = None
-        if self.predict_infos is not None:
-            item['predict_info'] = self.predict_infos[idx]
         return item
 
     def split_by_func(self, func):
@@ -146,7 +140,6 @@ class BaseDataset:
              'info': info,
              'index': index,
              'img_path': img_path,
-             'predict_info': pinfo,
              ...}
         '''
         img = self.imgs[idx]
@@ -229,14 +222,9 @@ class BaseDataset:
             infos = [data.infos[i] for i in idxs]
             data.imgs = list(imgs)
             data.infos = self.infos.__class__(infos)
-            if data.predict_infos is not None:
-                pinfos = [data.predict_infos[i] for i in idxs]
-                data.predict_infos = self.predict_infos.__class__(pinfos)
         else:
             data.imgs.clear()
             data.infos.clear()
-            if data.predict_infos is not None:
-                data.predict_infos.clear()
         return data
 
     def sorted(self, func=None, reverse=False):
@@ -361,8 +349,6 @@ class BaseDataset:
                     eg:  def resize(item):
                             item['img'] = cv2.resize(item['img'], (256, 256))
                             # item['info'] = resize_info_by_your_self(item['info'])
-                            # if item['predict_info'] is not None:
-                            #     item['predict_info'] = resize_info_by_your_self(item['predict_info'])
                             return item
                         tfms = [resize]
             - imgaug.augmenters: auto transform img and info
@@ -441,8 +427,6 @@ class BaseDataset:
         item['img'] = to_tensor(item['img'].copy())
         c, h, w = item['img'].shape
         item['info'] = item['info'].to_tensor(w, h)
-        if item['predict_info'] is not None:
-            item['predict_info'] = item['predict_info'].to_tensor(w, h)
         return item
 
     def _do_tensor_tfms(self, item):
@@ -486,19 +470,11 @@ class BaseDataset:
                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
-        if self.predict_infos is None:
-            predict_infos = [None] * len(self.infos)
-        else:
-            predict_infos = self.predict_infos
-        for img_path, info, predict_info in zip(self.imgs, self.infos, predict_infos):
-            sample = info.to_sample(img_path, self.dataset_info(), predict_info)
+        for img_path, info in zip(self.imgs, self.infos):
+            sample = info.to_sample(img_path, self.dataset_info())
             samples.append(sample)
 
         dataset.add_samples(samples)
-        dataset.classes = {
-            "ground_truth": self.labelset(),
-            "predictions": self.labelset(),
-        }
         return dataset
 
     def show(self, new=False):
@@ -612,8 +588,6 @@ class ObjDetectionDataset(BaseDataset):
         tfm = tfm.to_deterministic()
         item['img'] = tfm.augment_images([item['img']])[0]
         item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape)
-        if item['predict_info'] is not None:
-            item['predict_info'] = item['predict_info'].do_imgaug_tfm(tfm, img_shape)
         return item
 
     def _do_albumentations_tfm(self, item, tfm):
@@ -625,25 +599,8 @@ class ObjDetectionDataset(BaseDataset):
 
         info = item['info']
         origin_info_keys = info.keys()
-        pinfo = item['predict_info']
 
         info_fields = [k for k in info.keys() if k != 'boxes']
-        # merge predict_info and info
-        if pinfo is not None:
-            origin_pinfo_keys = pinfo.keys()
-            info_fields += [k for k in pinfo.keys() if k != 'boxes']
-            info_fields = list(set(info_fields))
-            for key in info_fields:
-                if key not in info:
-                    info[key] = [None] * len(info['labels'])
-                if key not in pinfo:
-                    pinfo[key] = [None] * len(pinfo['labels'])
-            info_fields.append('is_predict')
-            info['is_predict'] = [False] * len(info['labels'])
-            pinfo['is_predict'] = [True] * len(pinfo['labels'])
-            for key in info_fields:
-                info[key] += pinfo[key]
-            info['boxes'] += pinfo['boxes']
 
         # do tfm
         info['bboxes'] = info['boxes']
@@ -658,23 +615,7 @@ class ObjDetectionDataset(BaseDataset):
         info['boxes'] = [list(box) for box in info['bboxes']]
         info.pop('bboxes')
 
-        # split info and predict_info
-        if pinfo is not None:
-            pinfo = deepcopy(info)
-            is_predict_idxs = []
-            is_not_predict_idxs = []
-            for i, is_predict in enumerate(pinfo['is_predict']):
-                if is_predict:
-                    is_predict_idxs.append(i)
-                else:
-                    is_not_predict_idxs.append(i)
-            for key in origin_pinfo_keys:
-                pinfo[key] = [pinfo[key][i] for i in is_predict_idxs]
-            for key in origin_info_keys:
-                info[key] = [info[key][i] for i in is_not_predict_idxs]
-
         item['info'] = info
-        item['predict_info'] = pinfo
         return item
 
     def eval(self):
@@ -752,27 +693,15 @@ class SemanticSegmDataset(BaseDataset):
         tfm = tfm.to_deterministic()
         item['img'] = tfm.augment_images([item['img']])[0]
         item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape, labelset)
-        if item['predict_info'] is not None:
-            item['predict_info'] = item['predict_info'].do_imgaug_tfm(tfm,
-                    img_shape, labelset)
         return item
 
     def _do_albumentations_tfm(self, item, tfm):
         labelset = self.labelset()
         img_h, img_w = item['img'].shape[:2]
         mask = item['info'].to_mask(labelset, (img_h, img_w))
-        if item['predict_info'] is not None:
-            pmask = item['predict_info'].to_mask(labelset, (img_h, img_w))
-            pmask = pmask << 8
-            mask = pmask + mask
         transformed = tfm(image=item['img'], mask=mask)
         item['img'] = transformed['image']
         mask = transformed['mask']
-        if item['predict_info'] is not None:
-            pmask = mask.copy()
-            pmask = pmask >> 8
-            mask = mask & 0xff
-            item['predict_info'] = item['predict_info'].from_mask(pmask, labelset)
         item['info'] = item['info'].from_mask(mask, labelset)
         return item
 
@@ -782,7 +711,6 @@ class SemanticSegmDataset(BaseDataset):
         for index, item in enumerate(self.labelset()):
             mask_targets[index] = item
         dataset.default_mask_targets = mask_targets
-        dataset.mask_targets = {'ground_truth': mask_targets, 'predictions': mask_targets}
         return dataset
 
     def eval(self):

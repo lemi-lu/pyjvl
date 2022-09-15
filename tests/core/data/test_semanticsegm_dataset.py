@@ -59,30 +59,3 @@ def test_semanticsegm_dataset_numpy_tfms(data_dir):
     assert sample['img'].shape == torch.Size((3, 256, 256))
     xsxey = sample['info']['regions'][0][0]
     assert np.isclose(xsxey, [118, 119, 106]).all()
-
-
-def test_semanticsegm_dataset_numpy_tfms_with_predict_infos(data_dir):
-    data = SemanticSegmDataset.from_dltp(data_dir / 'projects/Example_SemanticSegm_Pills.dltp')
-    data.predict_infos = copy.deepcopy(data.infos)
-    for info in data.predict_infos:
-        _len = len(info['labels'])
-        info['scores'] = [np.random.rand() for _ in range(_len)]
-        info['labels'] = [np.random.choice(data.labelset()[1:]) for _ in range(_len)]
-
-    data.set_numpy_tfms(iaa.Resize(0.5))
-    sample = data[0]
-    assert sample['img'].shape == torch.Size((3, 150, 316))
-    xsxey = sample['info']['regions'][0][0]
-    assert np.isclose(xsxey, [146, 146, 62]).all()
-
-    pxsxey = sample['predict_info']['regions'][0][0]
-    assert np.isclose(pxsxey, [146, 146, 62]).all()
-
-    data.set_numpy_tfms(A.Resize(256, 256))
-    sample = data[0]
-    assert sample['img'].shape == torch.Size((3, 256, 256))
-    xsxey = sample['info']['regions'][0][0]
-    assert np.isclose(xsxey, [118, 119, 106]).all()
-
-    pxsxey = sample['predict_info']['regions'][0][0]
-    assert np.isclose(pxsxey, [118, 119, 106]).all()

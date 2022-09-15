@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+from copy import deepcopy
 import torch
 from torch.utils.data import DataLoader
 import pytorch_lightning as pl
@@ -19,11 +20,7 @@ def _collate_fn_without_tfm(batch):
 
 def _get_collate_fn_with_tfm(tfm):
     def _collate_fn_with_tfm(batch):
-        img_b, info_b = [], []
-        for item in batch:
-            img_b.append(item['img'])
-            info_b.append(item['info'])
-        img_b = torch.stack(img_b)
+        img_b, info_b = _collate_fn_without_tfm(batch)
         img_b, info_b = tfm(img_b, info_b)
         return img_b, info_b
     return _collate_fn_without_tfm if tfm is None else _collate_fn_with_tfm
@@ -40,7 +37,8 @@ class DefaultDataModule(pl.LightningDataModule):
                  val_batch_tfm=None,
                  **kwargs):
         super().__init__()
-        self.dataset = dataset
+        self.dataset = deepcopy(dataset)
+        self.dataset.infos = self.dataset.infos.get_ground_truth_infos()
         self.bs = bs
         self.num_workers = num_workers
         self.train_collate_fn = _get_collate_fn_with_tfm(train_batch_tfm)

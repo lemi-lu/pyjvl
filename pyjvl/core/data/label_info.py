@@ -17,6 +17,16 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList', 'BaseLabelInfo', 'BaseLabelInfoList']
 
 
+PluralToSingularTable = {
+        'labels': 'label',
+        'scores': 'score',
+        'boxes' : 'box',
+        'rot_boxes': 'rot_box',
+        'polygons': 'polygon',
+        'regions': 'region',
+}
+
+
 class BaseLabelInfo(dict):
     ''' Base Label info for single image
 
@@ -33,6 +43,69 @@ class BaseLabelInfo(dict):
             self.split_type = info.split_type
         if hasattr(info, 'image_size'):
             self.image_size = info.image_size
+        if 'labels' not in self:
+            self['labels'] = []
+        if 'scores' not in self:
+            self['scores'] = [None] * len(self['labels'])
+
+    def __add__(self, other):
+        new = deepcopy(self)
+        if len(other['labels']) == 0:
+            return new
+        for key, val in new.items():
+            assert key in other
+            val += other[key]
+        return new
+
+    def __getitem__(self, idx):
+        if not isinstance(idx, int):
+            return super().__getitem__(idx)
+
+        assert idx < len(self['labels'])
+        item = {}
+        for key, val in self.items():
+            item[PluralToSingularTable[key]] = val[idx]
+        return item
+
+    def __setitem__(self, idx, value):
+        if not isinstance(idx, int):
+            return super().__setitem__(idx, value)
+
+        assert idx < len(self['labels'])
+        for key, val in self.items():
+            val[idx] = value[PluralToSingularTable[key]]
+
+    def pop(self, idx):
+        if not isinstance(idx, int):
+            return super().pop(idx)
+
+        item = {}
+        for key, val in self.items():
+            item[PluralToSingularTable[key]] = val.pop(idx)
+        return item
+
+    def append(self, item):
+        for key, val in self.items():
+            val.append(item[PluralToSingularTable[key]])
+
+    def clear(self):
+        for key in self.keys():
+            self[key] = []
+
+    def filter(self, func):
+        new = deepcopy(self)
+        new.clear()
+        for i in range(len(self['labels'])):
+            item = self[i]
+            if func(item):
+                new.append(item)
+        return new
+
+    def get_ground_truth_info(self):
+        return self.filter(lambda item: item['score'] is None)
+
+    def get_predict_info(self):
+        return self.filter(lambda item: item['score'] is not None)
 
     def to_tensor(self, img_w, img_h):
         raise NotImplementedError
@@ -50,7 +123,7 @@ class BaseLabelInfo(dict):
                 break
         return info
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -66,18 +139,19 @@ class ClassificationLabelInfo(BaseLabelInfo):
     Classification Label info for single image
 
     info['labels']: ['apple']         for single label classification
-    info['labels']: ['apple', 'pear'] for multi label classification
+    info['scores']: [None]
 
-    info['scores']: [0.8]         predict scores
+    info['labels']: ['apple', 'pear'] for single label classification with predict
+    info['scores']: [None,    0.8]
+
+    info['labels']: ['apple', 'pear'] for multi label classification
+    info['scores']: [None,    None]
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
-
     def __init__(self, info=None):
         super().__init__(info)
-        if 'labels' not in self:
-            self['labels'] = []
 
     def to_tensor(self, img_w, img_h):
         info_t = deepcopy(self)
@@ -98,10 +172,9 @@ class ClassificationLabelInfo(BaseLabelInfo):
         info['labels'] = labels
         return cls(info)
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
-        predict_info should contain all label
         '''
         import fiftyone as fo
         sample = super().to_sample(img_path, dataset_info)
@@ -112,23 +185,6 @@ class ClassificationLabelInfo(BaseLabelInfo):
         else:
             sample['ground_truth'] = fo.Classifications(
                 classifications=[fo.Classification(label=label, confidence=1) for label in self['labels']])
-        if predict_info is None:
-            return sample
-        scores = [0] * len(labelset)
-        for label, score in zip(predict_info['labels'], predict_info['scores']):
-            if label is not None:
-                scores[labelset.index(label)] = score
-            else:
-                scores = None
-        if not multi_label and scores is not None:
-            target = np.argmax(np.array(scores))
-            sample['predictions'] = fo.Classification(label=labelset[target], confidence=scores[target],
-                                                      logits=np.log(np.array(scores) + 1e-8))
-        if multi_label and scores is not None:
-            sample['predictions'] = fo.Classifications(classifications=[fo.Classification(
-                label=labelset[target],
-                confidence=scores[target],
-            ) for target in range(len(labelset))], logits=np.log(np.array(scores) + 1e-8))
         return sample
 
 
@@ -140,7 +196,10 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
     info['boxes']:  [[l,t,r,b], [l,t,r,b], ...]
                     l,t,r,b: is pixel coordinates of left/top/right/bottom
 
-    info['scores'] = [0.8, 0.7, ...]         predict scores
+    info['scores'] = [None, None, 0.8, 0.7, ...]         predict scores
+                        |
+                        V
+                    None is ground_truth
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -148,10 +207,9 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
 
     def __init__(self, info=None):
         super().__init__(info)
-        if 'labels' not in self:
-            self['labels'] = []
         if 'boxes' not in self:
             self['boxes'] = []
+            assert len(self['labels']) == 0
 
     def boxes(self):
         return self['boxes']
@@ -183,7 +241,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         info['boxes'] = boxes
         return cls(info)
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -194,21 +252,6 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
                                                                              img_shape=self.image_size)) for label, box
                         in zip(self['labels'], self['boxes'])])
 
-        if predict_info is None:
-            return sample
-        detections = []
-        for label, score, box in zip(predict_info['labels'], predict_info['scores'], predict_info['boxes']):
-            if label is None:
-                break
-            box = real_to_scale(ltrb_to_ltwh(box), self.image_size)
-            detections.append(
-                fo.Detection(
-                    label=label,
-                    bounding_box=box,
-                    confidence=score
-                )
-            )
-        sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
     def do_imgaug_tfm(self, tfm, img_shape):
@@ -232,12 +275,6 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         return info
 
     def nms(self, iou_threshold=0.5):
-        raise NotImplementedError
-
-    def tfm(self, func):
-        raise NotImplementedError
-
-    def filter(self, func):
         raise NotImplementedError
 
     def crop(self, box_size):
@@ -269,7 +306,10 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
           (-135 deg)|  (-45 deg)
                 (-90 deg)
 
-    info['scores'] = [0.8, 0.7, ...]         predict scores
+    info['scores'] = [None, 0.8, 0.7, ...]         predict scores
+                        |
+                        V
+                    None is ground_truth
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -301,7 +341,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         info['rot_boxes'] = rot_boxes
         return cls(info)
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -311,22 +351,6 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             fo.Polyline(label=label, closed=True, filled=True,
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
             label, rot_box in zip(self['labels'], self['rot_boxes'])])
-        if predict_info is None:
-            return sample
-        polygons = []
-        for label, score, rot_box in zip(predict_info['labels'], predict_info['scores'], predict_info['rot_boxes']):
-            if label is None:
-                break
-            polygon = [real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]
-            polygons.append(
-                fo.Polyline(
-                    label=label,
-                    closed=True,
-                    points=polygon,
-                    confidence=score, filled=True,
-                )
-            )
-        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def nms(self, iou_threshold=0.5):
@@ -346,12 +370,6 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             info_t['rot_boxes'] = torch.zeros((0, 5), dtype=torch.float32)
         return info_t
 
-    def tfm(self, func):
-        raise NotImplementedError
-
-    def filter(self, func):
-        raise NotImplementedError
-
     def crop(self, box_size):
         raise NotImplementedError
 
@@ -370,7 +388,10 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     info['polygons']:  [[(x1,y1),(x2,y2), ...], [(x1,y1), (x2,y2), ...], ...]
                     x,y: is pixel coordinates
 
-    info['scores'] = [0.8, 0.7, ...]         predict scores
+    info['scores'] = [None, 0.8, 0.7, ...]         predict scores
+                        |
+                        V
+                    None is ground_truth
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -401,7 +422,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         info['polygons'] = polygons
         return cls(info)
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -411,23 +432,6 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             polylines=[fo.Polyline(label=label, closed=True, filled=True,
                                    points=[real_to_scale(polygon, img_shape=self.image_size)]) for
                        label, polygon in zip(self['labels'], self['polygons'])])
-        if predict_info is None:
-            return sample
-        polygons = []
-        for label, score, polygon in zip(predict_info['labels'], predict_info['scores'], predict_info['polygons']):
-            if label is None:
-                break
-            polygon = [real_to_scale(polygon, self.image_size)]
-            polygons.append(
-                fo.Polyline(
-                    label=label,
-                    closed=True,
-                    points=polygon,
-                    confidence=score,
-                    filled=True,
-                )
-            )
-        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def boxes(self):
@@ -444,12 +448,6 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         return info_t
 
     def nms(self, iou_threshold=0.5):
-        raise NotImplementedError
-
-    def tfm(self, func):
-        raise NotImplementedError
-
-    def filter(self, func):
         raise NotImplementedError
 
     def crop(self, box_size):
@@ -480,7 +478,10 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
                  3|      |
                    ------               ]
 
-    info['scores'] = [0.8, 0.7, ...]         predict scores
+    info['scores'] = [None, 0.8, 0.7, ...]         predict scores
+                        |
+                        V
+                None is ground_truth
 
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
@@ -506,7 +507,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info['regions'] = regions
         return info
 
-    def to_sample(self, img_path, dataset_info=None, predict_info=None):
+    def to_sample(self, img_path, dataset_info=None):
         '''
         get fiftyone sample from info and img_path
         '''
@@ -517,10 +518,6 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         label = fo.Segmentation(mask=mask)
         sample['labels'] = self['labels']
         sample['ground_truth'] = label
-        if predict_info is None:
-            return sample
-        mask = predict_info.to_mask(dataset_info.labelset)
-        sample["predictions"] = fo.Segmentation(mask=mask)
         return sample
 
     def to_mask(self, labelset, mask_size=None):
@@ -578,12 +575,6 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info = self.from_mask(mask, labelset)
         return info
 
-    def tfm(self, func):
-        raise NotImplementedError
-
-    def filter(self, func):
-        raise NotImplementedError
-
     def crop(self, box_size):
         raise NotImplementedError
 
@@ -613,6 +604,24 @@ class BaseLabelInfoList(list):
 
     def is_multi_label(self):
         return True
+
+    def tfm(self, func):
+        new = deepcopy(self)
+        for i in range(len(new)):
+            new[i] = new[i].tfm(func)
+        return new
+
+    def filter(self, func):
+        new = deepcopy(self)
+        for i in range(len(new)):
+            new[i] = new[i].filter(func)
+        return new
+
+    def get_ground_truth_infos(self):
+        return self.filter(lambda item: item['score'] is None)
+
+    def get_predict_infos(self):
+        return self.filter(lambda item: item['score'] is not None)
 
     def get_dist(self):
         '''
@@ -694,47 +703,37 @@ class BaseLabelInfoList(list):
         X is Label Name,
         Y is Label Count,
         Color is Split Type,
-        pattern_shape is Image Size.
         '''
         import plotly
         import plotly.express as px
         label_names = []
         split_types = []
-        image_sizes = []
         for info in self:
             labels = info['labels']
             if not labels:
                 labels = ['background']
             label_names += labels
             split_types += len(labels) * [info.split_type]
-            image_sizes += len(labels) * [info.image_size]
 
-        all_label_infos = list(zip(label_names, split_types, image_sizes))
+        all_label_infos = list(zip(label_names, split_types))
         label_set = set(label_names)
         split_type_set = ('train', 'val', 'test')
-        image_size_set = set(image_sizes)
         data = {
             'Label Name': [],
             'Label Count': [],
             'Split Type': [],
-            'Image Size': []
         }
-        for image_size in image_size_set:
-            for split_type in split_type_set:
-                for label in label_set:
-                    count = all_label_infos.count((label, split_type, image_size))
-                    data['Label Name'] += [label]
-                    data['Split Type'] += [split_type]
-                    data['Label Count'] += [count]
-                    data['Image Size'] += [image_size]
-        keys = ['Label Count', 'Image Size', 'Split Type', 'Label Name']
+        for split_type in split_type_set:
+            for label in label_set:
+                count = all_label_infos.count((label, split_type))
+                data['Label Name'] += [label]
+                data['Split Type'] += [split_type]
+                data['Label Count'] += [count]
+        keys = ['Label Count', 'Split Type', 'Label Name']
         sort_list = [list(t) for t in zip(*sorted(zip(*[data[key] for key in keys]), reverse=True))]
         for key, item in zip(keys, sort_list):
             data[key] = item
-        if int(plotly.__version__.split('.')[0]) >= 5:
-            fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type', pattern_shape='Image Size')
-        else:
-            fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
+        fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
         fig.show()
 
 
@@ -769,12 +768,6 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
     def nms(self, iou_threshold=0.5):
         return ObjDetectionLabelInfoList([info.nms(iou_threshold) for info in self])
 
-    def tfm(self, func):
-        return ObjDetectionLabelInfoList([info.tfm(func) for info in self])
-
-    def filter(self, func):
-        return ObjDetectionLabelInfoList([info.filter(func) for info in self])
-
     def crop(self, box_size):
         return ObjDetectionLabelInfoList([info.crop(box_size) for info in self])
 
@@ -795,12 +788,6 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
     def nms(self, iou_threshold=0.5):
         return ObjDetectionOrientedLabelInfoList([info.nms(iou_threshold) for info in self])
 
-    def tfm(self, func):
-        return ObjDetectionOrientedLabelInfoList([info.tfm(func) for info in self])
-
-    def filter(self, func):
-        return ObjDetectionOrientedLabelInfoList([info.filter(func) for info in self])
-
     def crop(self, box_size):
         return ObjDetectionOrientedLabelInfoList([info.crop(box_size) for info in self])
 
@@ -820,12 +807,6 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
 
     def nms(self, iou_threshold=0.5):
         return InstanceSegmLabelInfoList([info.nms(iou_threshold) for info in self])
-
-    def tfm(self, func):
-        return InstanceSegmLabelInfoList([info.tfm(func) for info in self])
-
-    def filter(self, func):
-        return InstanceSegmLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
         return InstanceSegmLabelInfoList([info.crop(box_size) for info in self])
@@ -853,12 +834,6 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
 
     def nms(self, iou_threshold=0.5):
         return SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])
-
-    def tfm(self, func):
-        return SemanticSegmLabelInfoList([info.tfm(func) for info in self])
-
-    def filter(self, func):
-        return SemanticSegmLabelInfoList([info.filter(func) for info in self])
 
     def crop(self, box_size):
         return SemanticSegmLabelInfoList([info.crop(box_size) for info in self])

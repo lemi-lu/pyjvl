@@ -379,9 +379,11 @@ class DatasetVis:
             p.image_rgba(image=[img_flipud], x=0, y=img_h, dw=img_w, dh=img_h)
 
         # draw label info
-        _draw_label_info_on_figure(p, item['info'], self.labelset, False)
-        if item['predict_info']:
-            _draw_label_info_on_figure(p, item['predict_info'], self.labelset, True)
+        info = item['info']
+        ground_truth_info = info.get_ground_truth_info()
+        predict_info = info.get_predict_info()
+        _draw_label_info_on_figure(p, ground_truth_info, self.labelset, False)
+        _draw_label_info_on_figure(p, predict_info, self.labelset, True)
 
         # show img info
         img_info_text = PreText(sizing_mode='stretch_width', default_size=200)

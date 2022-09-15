@@ -232,10 +232,8 @@ class Classifier(GeneralModel):
             topk = len(self.labelset)
         predict_outputs = self._predict_dataloader(dm.val_dataloader(), topk, **kwargs)
 
-        new_infos = []
-        for info, po in zip(dataset.infos, predict_outputs):
-            po_info = deepcopy(info)
-            po_info.update(po)
-            new_infos.append(po_info)
-        dataset.predict_infos = new_infos
+        for i in range(len(dataset.infos)):
+            info = dataset.infos[i]
+            pred_info = predict_outputs[i]
+            dataset.infos[i] = info + pred_info
         return dataset
