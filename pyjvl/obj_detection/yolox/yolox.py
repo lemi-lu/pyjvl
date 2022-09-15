@@ -26,6 +26,8 @@ class YOLOX(Detection):
                  out_channel: int = 256,
                  last_maxpool: bool = True,
                  pretrained: Union[bool, str] = True,
+                 feature_channels: int = 256,
+                 conv_stacks: int = 2,
                  box_score_thresh: float = 0.3,
                  box_nms_thresh: float = 0.5,
                  box_detections_per_img: int = 100,
@@ -45,20 +47,23 @@ class YOLOX(Detection):
                          pretrained,
                          learning_rate, optimizer, lr_scheduler, metrics)
 
-        head_kwargs = {"depthwise": depthwise,
-                       "use_l1": use_l1,
-                       "loss_iou_w": loss_iou_w,
-                       "loss_cls_w": loss_cls_w,
-                       "loss_obj_w": loss_obj_w,
-                       "box_score_thresh": box_score_thresh,
-                       "box_nms_thresh": box_nms_thresh,
-                       "box_detections_per_img": box_detections_per_img}
+        self.head = self.build_head()
 
-        self.head = YOLOXHead([out_channel] * len(self.feature_names),
-                              self.num_classes,
-                              feature_names=self.feature_names,
-                              featmap_strides=self.feature_strides,
-                              **head_kwargs)
+    def build_head(self) -> nn.Module:
+        head_kwargs = {"depthwise": self.hparams.depthwise,
+                       "use_l1": self.hparams.use_l1,
+                       "loss_iou_w": self.hparams.loss_iou_w,
+                       "loss_cls_w": self.hparams.loss_cls_w,
+                       "loss_obj_w": self.hparams.loss_obj_w,
+                       "box_score_thresh": self.hparams.box_score_thresh,
+                       "box_nms_thresh": self.hparams.box_nms_thresh,
+                       "box_detections_per_img": self.hparams.box_detections_per_img}
+
+        return YOLOXHead([self.hparams.out_channel] * len(self.feature_names),
+                         self.num_classes,
+                         feature_names=self.feature_names,
+                         featmap_strides=self.feature_strides,
+                         **head_kwargs)
 
     def to_target_format(self, images, targets):
         device = images.device
