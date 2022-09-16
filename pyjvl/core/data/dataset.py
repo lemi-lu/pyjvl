@@ -328,7 +328,8 @@ class BaseDataset:
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        SqliteDltpGenerator(parent_dltp_path, self.imgs, self.infos).save(path, image_base_path_mode)
+        infos = self.infos.get_ground_truth_infos()
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
                        train_batch_tfm=None, val_batch_tfm=None, **kwargs):
