@@ -4,10 +4,8 @@ Copyright (C) 2022 JABIL
 '''
 import random
 from copy import deepcopy
-
 import numpy as np
 import torch
-
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -16,14 +14,13 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'InstanceSegmLabelInfo', 'InstanceSegmLabelInfoList',
            'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList', 'BaseLabelInfo', 'BaseLabelInfoList']
 
-
 PluralToSingularTable = {
-        'labels': 'label',
-        'scores': 'score',
-        'boxes' : 'box',
-        'rot_boxes': 'rot_box',
-        'polygons': 'polygon',
-        'regions': 'region',
+    'labels': 'label',
+    'scores': 'score',
+    'boxes': 'box',
+    'rot_boxes': 'rot_box',
+    'polygons': 'polygon',
+    'regions': 'region',
 }
 
 
@@ -43,6 +40,7 @@ class BaseLabelInfo(dict):
             self.split_type = info.split_type
         if hasattr(info, 'image_size'):
             self.image_size = info.image_size
+
         if 'labels' not in self:
             self['labels'] = []
         if 'scores' not in self:
@@ -86,7 +84,11 @@ class BaseLabelInfo(dict):
 
     def append(self, item):
         for key, val in self.items():
-            val.append(item[PluralToSingularTable[key]])
+            singular_key = PluralToSingularTable[key]
+            if singular_key not in item.keys():
+                val.append(None)
+            else:
+                val.append(item[singular_key])
 
     def clear(self):
         for key in self.keys():
@@ -130,8 +132,10 @@ class BaseLabelInfo(dict):
         import fiftyone as fo
         sample = fo.Sample(img_path)
         sample['tags'].append(self.split_type)
-        self.image_size = get_img_shape(img_path)
         return sample
+
+    def get_propertys(self):
+        return None
 
 
 class ClassificationLabelInfo(BaseLabelInfo):
@@ -150,6 +154,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
     info.split_type is one of ['train', 'val', 'test']
     info.image_size is (H, W) or (H, W, C)
     '''
+
     def __init__(self, info=None):
         super().__init__(info)
 
@@ -163,14 +168,12 @@ class ClassificationLabelInfo(BaseLabelInfo):
         read info from fiftyone sample
         '''
         info = super().from_sample(sample, dataset_info)
-        labels = []
         if sample.ground_truth.__class__.__name__ == 'Classification':
-            labels.append(sample.ground_truth.label)
+            info.append({'label': sample.ground_truth.label})
         else:
             for i in sample.ground_truth.classifications:
-                labels.append(i.label)
-        info['labels'] = labels
-        return cls(info)
+                info.append({'label': i.label})
+        return info
 
     def to_sample(self, img_path, dataset_info=None):
         '''
@@ -178,13 +181,32 @@ class ClassificationLabelInfo(BaseLabelInfo):
         '''
         import fiftyone as fo
         sample = super().to_sample(img_path, dataset_info)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
         labelset = dataset_info.labelset
         multi_label = dataset_info.multi_label
         if not multi_label:
-            sample['ground_truth'] = fo.Classification(label=self['labels'][0], confidence=1)
+            sample['ground_truth'] = fo.Classification(label=ground_truth_info['labels'][0], confidence=1)
         else:
             sample['ground_truth'] = fo.Classifications(
-                classifications=[fo.Classification(label=label, confidence=1) for label in self['labels']])
+                classifications=[fo.Classification(label=label, confidence=1) for label in ground_truth_info['labels']])
+        if len(predict_info['labels']) == 0:
+            return sample
+        scores = [0] * len(labelset)
+        for label, score in zip(predict_info['labels'], predict_info['scores']):
+            if label is not None:
+                scores[labelset.index(label)] = score
+            else:
+                scores = None
+        if not multi_label and scores is not None:
+            target = np.argmax(np.array(scores))
+            sample['predictions'] = fo.Classification(label=labelset[target], confidence=scores[target],
+                                                      logits=np.log(np.array(scores) + 1e-8))
+        if multi_label and scores is not None:
+            sample['predictions'] = fo.Classifications(classifications=[fo.Classification(
+                label=labelset[target],
+                confidence=scores[target],
+            ) for target in range(len(labelset))], logits=np.log(np.array(scores) + 1e-8))
         return sample
 
 
@@ -228,18 +250,13 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         read info from fiftyone sample
         '''
         info = super().from_sample(sample, dataset_info)
-        labels = []
-        boxes = []
         for detection in sample.ground_truth.detections:
             label = detection.label
             box = detection.bounding_box
             box = scale_to_real(box, info.image_size)
             box = ltwh_to_ltrb(box)
-            labels.append(label)
-            boxes.append(box)
-        info['labels'] = labels
-        info['boxes'] = boxes
-        return cls(info)
+            info.append({'label': label, 'box': box})
+        return info
 
     def to_sample(self, img_path, dataset_info=None):
         '''
@@ -247,11 +264,28 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         '''
         import fiftyone as fo
         sample = super().to_sample(img_path, dataset_info)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
         sample['ground_truth'] = fo.Detections(
             detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box),
                                                                              img_shape=self.image_size)) for label, box
-                        in zip(self['labels'], self['boxes'])])
+                        in zip(ground_truth_info['labels'], ground_truth_info['boxes'])])
 
+        if len(predict_info['labels']) == 0:
+            return sample
+        detections = []
+        for label, score, box in zip(predict_info['labels'], predict_info['scores'], predict_info['boxes']):
+            if label is None:
+                break
+            box = real_to_scale(ltrb_to_ltwh(box), self.image_size)
+            detections.append(
+                fo.Detection(
+                    label=label,
+                    bounding_box=box,
+                    confidence=score
+                )
+            )
+        sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
     def do_imgaug_tfm(self, tfm, img_shape):
@@ -285,6 +319,21 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
 
     def scale(self, ratio):
         raise NotImplementedError
+
+    def get_propertys(self):
+        propertys_list = ['center_x', 'center_y', 'area', 'width', 'height', 'ratio']
+        propertys_dict = {}
+        for key in propertys_list:
+            propertys_dict[key] = []
+        for index, box in enumerate(self['boxes']):
+            xywh_box = ltrb_to_xywh(box)
+            propertys_dict['center_x'].append(xywh_box[0])
+            propertys_dict['center_y'].append(xywh_box[1])
+            propertys_dict['width'].append(xywh_box[2])
+            propertys_dict['height'].append(xywh_box[3])
+            propertys_dict['area'].append(xywh_box[2] * xywh_box[3])
+            propertys_dict['ratio'].append(xywh_box[2] / xywh_box[3])
+        return propertys_dict
 
 
 class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
@@ -328,18 +377,13 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         read info from fiftyone sample
         '''
         info = super().from_sample(sample, dataset_info)
-        labels = []
-        rot_boxes = []
         for Polyline in sample.ground_truth.polylines:
             label = Polyline.label
             polygon = Polyline.points
             polygon = scale_to_real(polygon, info.image_size)
             rot_box = polygon_to_rot_box(polygon)
-            labels.append(label)
-            rot_boxes.append(rot_box)
-        info['labels'] = labels
-        info['rot_boxes'] = rot_boxes
-        return cls(info)
+            info.append({'label': label, 'rot_box': rot_box})
+        return info
 
     def to_sample(self, img_path, dataset_info=None):
         '''
@@ -347,10 +391,28 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         '''
         import fiftyone as fo
         sample = super().to_sample(img_path, dataset_info)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
         sample['ground_truth'] = fo.Polylines(polylines=[
             fo.Polyline(label=label, closed=True, filled=True,
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
-            label, rot_box in zip(self['labels'], self['rot_boxes'])])
+            label, rot_box in zip(ground_truth_info['labels'], ground_truth_info['rot_boxes'])])
+        if len(predict_info['labels']) == 0:
+            return sample
+        polygons = []
+        for label, score, rot_box in zip(predict_info['labels'], predict_info['scores'], predict_info['rot_boxes']):
+            if label is None:
+                break
+            polygon = [real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]
+            polygons.append(
+                fo.Polyline(
+                    label=label,
+                    closed=True,
+                    points=polygon,
+                    confidence=score, filled=True,
+                )
+            )
+        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def nms(self, iou_threshold=0.5):
@@ -378,6 +440,21 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
 
     def scale(self, ratio):
         raise NotImplementedError
+
+    def get_propertys(self):
+        propertys_list = ['center_x', 'center_y', 'area', 'width', 'height', 'ratio', 'degree']
+        propertys_dict = {}
+        for key in propertys_list:
+            propertys_dict[key] = []
+        for index, box in enumerate(self['rot_boxes']):
+            propertys_dict['center_x'].append(box[0])
+            propertys_dict['center_y'].append(box[1])
+            propertys_dict['width'].append(box[2])
+            propertys_dict['height'].append(box[3])
+            propertys_dict['area'].append(box[2] * box[3])
+            propertys_dict['ratio'].append(box[2] / box[3])
+            propertys_dict['degree'].append(box[4])
+        return propertys_dict
 
 
 class InstanceSegmLabelInfo(BaseLabelInfo):
@@ -410,17 +487,12 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         read info from fiftyone sample
         '''
         info = super().from_sample(sample, dataset_info)
-        labels = []
-        polygons = []
         for Polyline in sample.ground_truth.polylines:
             label = Polyline.label
             polygon = Polyline.points[0]
             polygon = scale_to_real(polygon, info.image_size)
-            labels.append(label)
-            polygons.append(polygon)
-        info['labels'] = labels
-        info['polygons'] = polygons
-        return cls(info)
+            info.append({'label': label, 'polygon': polygon})
+        return info
 
     def to_sample(self, img_path, dataset_info=None):
         '''
@@ -428,10 +500,29 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         '''
         import fiftyone as fo
         sample = super().to_sample(img_path, dataset_info)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
         sample['ground_truth'] = fo.Polylines(
             polylines=[fo.Polyline(label=label, closed=True, filled=True,
                                    points=[real_to_scale(polygon, img_shape=self.image_size)]) for
-                       label, polygon in zip(self['labels'], self['polygons'])])
+                       label, polygon in zip(ground_truth_info['labels'], ground_truth_info['polygons'])])
+        if len(predict_info['labels']) == 0:
+            return sample
+        polygons = []
+        for label, score, polygon in zip(predict_info['labels'], predict_info['scores'], predict_info['polygons']):
+            if label is None:
+                break
+            polygon = [real_to_scale(polygon, self.image_size)]
+            polygons.append(
+                fo.Polyline(
+                    label=label,
+                    closed=True,
+                    points=polygon,
+                    confidence=score,
+                    filled=True,
+                )
+            )
+        sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
     def boxes(self):
@@ -501,10 +592,9 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         '''
         info = super().from_sample(sample, dataset_info)
         mask = sample.ground_truth.mask
-        info = cls(info)
         labels, regions = info.from_mask(mask, dataset_info.labelset)
-        info['labels'] = labels
-        info['regions'] = regions
+        for label, region in zip(labels, regions):
+            info.append({'label': label, 'region': region})
         return info
 
     def to_sample(self, img_path, dataset_info=None):
@@ -514,10 +604,16 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         import fiftyone as fo
         assert dataset_info is not None
         sample = super().to_sample(img_path, dataset_info)
-        mask = self.to_mask(dataset_info.labelset)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
+        mask = ground_truth_info.to_mask(dataset_info.labelset)
         label = fo.Segmentation(mask=mask)
         sample['labels'] = self['labels']
         sample['ground_truth'] = label
+        if len(predict_info['labels']) == 0:
+            return sample
+        mask = predict_info.to_mask(dataset_info.labelset)
+        sample["predictions"] = fo.Segmentation(mask=mask)
         return sample
 
     def to_mask(self, labelset, mask_size=None):
@@ -586,10 +682,19 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
 
 class BaseLabelInfoList(list):
+    def __add__(self, other):
+        assert len(self) == len(other)
+        assert self.__class__.__name__ == other.__class__.__name__
+        new_info_lst = []
+        for info, other_info in zip(self, other):
+            new_info_lst.append(info + other_info)
+        return self.__class__(new_info_lst)
+
     def labels(self):
         labels = []
         for info in self:
-            if info['labels']:
+            ground_truth_info = info.get_ground_truth_info()
+            if ground_truth_info['labels']:
                 labels += info['labels']
             else:
                 labels += ['background']
@@ -665,9 +770,10 @@ class BaseLabelInfoList(list):
         # mat is categories and samples array
         mat = np.zeros((class_num, sample_num))
         for index, info in enumerate(self):
-            for label in info['labels']:
+            ground_truth_info = info.get_ground_truth_info()
+            for label in ground_truth_info['labels']:
                 mat[class_name_array.index(label)][index] += 1
-            if len(info['labels']) == 0:
+            if len(ground_truth_info['labels']) == 0:
                 mat[class_name_array.index('background')][index] += 1
         mat = mat / (np.sum(mat, axis=1, keepdims=True) + 1e-16)
         # target_dist and cur_dist is categories and split array
@@ -704,12 +810,12 @@ class BaseLabelInfoList(list):
         Y is Label Count,
         Color is Split Type,
         '''
-        import plotly
         import plotly.express as px
         label_names = []
         split_types = []
         for info in self:
-            labels = info['labels']
+            ground_truth_info = info.get_ground_truth_info()
+            labels = ground_truth_info['labels']
             if not labels:
                 labels = ['background']
             label_names += labels
@@ -736,6 +842,46 @@ class BaseLabelInfoList(list):
         fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
         fig.show()
 
+    def to_dataframe(self):
+        import pandas as pd
+        base_list = ['img_idx', 'label_idx', 'label', 'scores', 'split_type', 'if_predict', 'constant']
+        base_dict = {}
+        for key in base_list:
+            base_dict[key] = []
+        for index, info in enumerate(self):
+            for index2, (label, score) in enumerate(zip(info['labels'], info['scores'])):
+                base_dict['img_idx'].append(index)
+                if score is not None:
+                    base_dict['label'].append('p_' + label)
+                    base_dict['label_idx'].append(-1)
+                    base_dict['if_predict'].append('True')
+                    base_dict['scores'].append(info['scores'][index2])
+                else:
+                    base_dict['label'].append(label)
+                    base_dict['label_idx'].append(index2)
+                    base_dict['if_predict'].append('False')
+                    base_dict['scores'].append(1)
+                base_dict['split_type'].append(info.split_type)
+                base_dict['constant'].append(1)
+        pd_data = pd.DataFrame.from_dict(base_dict)
+        extra_dict = {}
+        for info in self:
+            property_dict = info.get_propertys()
+            if property_dict is None:
+                break
+            for key in property_dict.keys():
+                if key not in extra_dict:
+                    extra_dict[key] = property_dict[key]
+                else:
+                    extra_dict[key] = extra_dict[key] + property_dict[key]
+        if len(extra_dict.keys()) == 0:
+            return pd_data
+        else:
+            extra_dataframe = pd.DataFrame.from_dict(extra_dict)
+            for columns in extra_dataframe:
+                pd_data[columns] = extra_dataframe[columns]
+        return pd_data
+
 
 class ClassificationLabelInfoList(BaseLabelInfoList):
     ''' Classification infos for ClassificationDataset
@@ -753,7 +899,8 @@ class ClassificationLabelInfoList(BaseLabelInfoList):
 
     def is_multi_label(self):
         for info in self:
-            if len(info['labels']) > 1:
+            ground_truth_info = info.get_ground_truth_info()
+            if len(ground_truth_info['labels']) > 1:
                 return True
         return False
 
@@ -828,8 +975,9 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def labels(self):
         labels = ['background']
         for info in self:
-            if info['labels']:
-                labels += info['labels']
+            ground_truth_info = info.get_ground_truth_info()
+            if ground_truth_info['labels']:
+                labels += ground_truth_info['labels']
         return labels
 
     def nms(self, iou_threshold=0.5):

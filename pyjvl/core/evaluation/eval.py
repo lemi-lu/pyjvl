@@ -7,7 +7,6 @@ __all__ = ['SingleClassificationEval', 'MultiClassificationEval', 'ObjDetectionE
            'InstanceSegmEval', 'SemanticSegmEval']
 
 from .utils import *
-from IPython.display import display
 import pandas as pd
 import numpy as np
 from copy import deepcopy
@@ -16,35 +15,64 @@ from copy import deepcopy
 class BaseEval:
     def __init__(self, dataset):
         from ..integrations.fiftyone.utils import get_session
-        if dataset.predict_infos is None:
+        if_predict = False
+        for info in dataset.infos:
+            predict_info = info.get_predict_info()
+            if len(predict_info['labels']) != 0:
+                if_predict = True
+                break
+        if not if_predict:
             raise ValueError('The predict information does not exist. Perform the predict first!')
         self.dataset = dataset
         self.session = get_session()
+        self.dataview = None
         labelset = deepcopy(dataset.labelset())
         if 'background' in labelset:
             labelset.remove('background')
         self.labelset = labelset
 
-    def _get_field_dataset(self, field='test', confidence=None):
+    def _filter_class_list(self, fields, num=5):
+        '''
+        Remove a class that has too few count(<5)
+        '''
+        classes = self.dataset.labelset()
+        if 'background' in classes:
+            classes.remove('background')
+        new_classes = []
+        for cls in classes:
+            sum = 0
+            for info in self.dataset.infos:
+                ground_truth_info = info.get_ground_truth_info()
+                if cls in ground_truth_info['labels'] and info.split_type in fields:
+                    sum += 1
+                if sum >= num:
+                    new_classes.append(cls)
+                    break
+        if len(new_classes) == 0:
+            print('The number of categories is too small to obtain an effective PR curve!')
+        return new_classes
+
+    def _get_field_list(self, fields):
+        if fields == 'all':
+            fields = ["train", 'val', 'test']
+        elif type(fields) is str and fields in ["train", 'val', 'test']:
+            fields = [fields]
+        elif type(fields) is list:
+            pass
+        else:
+            raise ValueError('The unknown fields!')
+        return fields
+
+    def _get_field_dataset(self, fields='test', confidence=None):
         '''
         return dataset_view
         '''
         from fiftyone import ViewField as FF
-        if field == 'all':
-            dataset_view = self.dataset.to_fiftyone().match_tags(["train", 'val', 'test'])
-        elif field == 'train':
-            dataset_view = self.dataset.to_fiftyone().match_tags("train")
-        elif field == 'val':
-            dataset_view = self.dataset.to_fiftyone().match_tags("val")
-        elif field == 'test':
-            dataset_view = self.dataset.to_fiftyone().match_tags("test")
-        elif type(field) is list:
-            dataset_view = self.dataset.to_fiftyone().match_tags(field)
-        else:
-            raise NotImplementedError
+        fields = self._get_field_list(fields)
+        dataset_view = self.dataset.to_fiftyone().match_tags(fields)
         if confidence is not None:
             dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence)
-        self.session.view = dataset_view
+        self.dataset_view = dataset_view
         return dataset_view
 
     def _get_eval_result(self, dataset_view, iou=0.5):
@@ -54,6 +82,7 @@ class BaseEval:
         '''
         get eval result
         '''
+        fields = self._get_field_list(fields)
         dataset_view = self._get_field_dataset(fields, confidence)
         results = self._get_eval_result(dataset_view, iou)
         return results
@@ -62,6 +91,7 @@ class BaseEval:
         '''
         show_table_rusult from result
         '''
+        fields = self._get_field_list(fields)
         results = self._eval(fields, confidence, iou)
         report = results.report()
         pd_data = pd.DataFrame.from_dict(report).round(2)
@@ -71,26 +101,27 @@ class BaseEval:
         '''
         show_confusion_matrix from result
         '''
+        self.session.view = None
+        fields = self._get_field_list(fields)
         results = self._eval(fields, confidence, iou)
         plot = results.plot_confusion_matrix()
-        plot.show()
         self.session.plots.attach(plot)
+        plot.show()
 
     def show_pr_curve(self, fields='test', classes=None, iou=0.5):
         '''
         show_confusion_matrix from result
         '''
+        fields = self._get_field_list(fields)
         if classes is None:
-            classes = self.dataset.labelset()
-            if 'background' in classes:
-                classes.remove('background')
+            classes = self._filter_class_list(fields)
         results = self._eval(fields, iou=iou)
         print('mAP:', results.mAP())
         plot = results.plot_pr_curves(classes=classes)
         plot.show()
 
     def sort_by(self, key='eval_tp', reverse=True):
-        self.session.view = self.session.view.sort_by(key, reverse=reverse)
+        self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
 
 
 class SingleClassificationEval(BaseEval):
@@ -103,13 +134,13 @@ class SingleClassificationEval(BaseEval):
                                                         eval_key="eval",
                                                         method="simple",
                                                         classes=self.labelset, )
-        self.session.refresh()
         return results
 
     def get_table_result(self, fields='test', confidence=None, iou=0.5):
         '''
         show_table_rusult from result
         '''
+        fields = self._get_field_list(fields)
         pd_data = super().get_table_result(fields=fields, confidence=confidence).T
         pd_data.loc['accuracy', 'precision'] = ''
         pd_data.loc['accuracy', 'recall'] = ''
@@ -120,10 +151,9 @@ class SingleClassificationEval(BaseEval):
         '''
         show_confusion_matrix from result
         '''
+        fields = self._get_field_list(fields)
         if classes is None:
-            classes = self.dataset.labelset()
-            if 'background' in classes:
-                classes.remove('background')
+            classes = self._filter_class_list(fields)
         dataset_view = self._get_field_dataset(fields)
         results = EvalMultiClassifications(dataset_view, 'predictions',
                                            gt_field="ground_truth",
@@ -132,7 +162,7 @@ class SingleClassificationEval(BaseEval):
                                            classes=self.dataset.labelset(),
                                            )
         print('mAP:', results.mAP())
-        plot = results.plot_pr_curves()
+        plot = results.plot_pr_curves(classes=classes)
         plot.show()
 
 
@@ -147,7 +177,6 @@ class MultiClassificationEval(BaseEval):
                                            method="simple",
                                            classes=self.labelset,
                                            )
-        self.session.refresh()
         return results
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
@@ -165,7 +194,6 @@ class ObjDetectionEval(BaseEval):
                                                    iou=iou,
                                                    compute_mAP=True,
                                                    )
-        self.session.refresh()
         return results
 
 
@@ -180,7 +208,6 @@ class ObjDetectionOrientedEval(BaseEval):
                                                    iou=iou,
                                                    compute_mAP=True,
                                                    )
-        self.session.refresh()
         return results
 
 
@@ -195,7 +222,6 @@ class InstanceSegmEval(BaseEval):
                                                    iou=iou,
                                                    compute_mAP=True,
                                                    )
-        self.session.refresh()
         return results
 
 
@@ -236,20 +262,22 @@ class SemanticSegmEval(BaseEval):
                     sample[f'{label}_area'] = target_area[label]
             sample['iou'] = iou
             sample.save()
-        self.session.refresh()
         return results
+
     def get_table_result(self, fields='test', confidence=None, iou=0.5):
         '''
         show_table_rusult from result
         '''
+        fields = self._get_field_list(fields)
         result = super().get_table_result(fields=fields, confidence=None, iou=iou).T
-        result = add_iou_columns(self.session.view, result)
+        result = add_iou_columns(self.dataset_view, result)
         return result.T.round(2)
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
         '''
         show_confusion_matrix from result
         '''
+        fields = self._get_field_list(fields)
         results = self._eval(fields=fields, confidence=None, iou=iou)
         plot = results.plot_confusion_matrix()
         plot.show()

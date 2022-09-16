@@ -2,14 +2,12 @@
 Copyright (C) 2022 JABIL
 
 '''
-import os
-import numpy as np
-from pathlib import Path
 from copy import deepcopy
 from torchvision.transforms.functional import to_tensor
 from ..utilities import *
 from .label_info import *
 from ..evaluation import *
+from ..integrations import *
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -89,9 +87,7 @@ class BaseDataset:
 
     def update_from_dltp(self, dltp_path):
         new_dataset = self.from_dltp(dltp_path)
-        for img, info in zip(new_dataset.imgs, new_dataset.infos):
-            self.infos[self.imgs.index(img)] = info
-        self.show()
+        self.update(new_dataset, refresh=True)
 
     def random_split(self, train_pct=0.6, val_pct=0.2):
         '''
@@ -119,11 +115,22 @@ class BaseDataset:
             info = self.infos[i]
             info.split_type = func(self._get_base_item(i))
 
-    def update(self, other):
-        pass
+    def update(self, other, refresh=False):
+        for img, info in zip(other.imgs, other.infos):
+            if img in self.imgs:
+                self.infos[self.imgs.index(img)] = info
+            else:
+                self.imgs.append(img)
+                self.infos.append(info)
+        if get_session_info() != '' and refresh:
+            session = get_session()
+            session.dataset = self.to_fiftyone()
+            session.refresh()
 
     def __add__(self, other):
-        pass
+        new_dataset = deepcopy(self)
+        new_dataset.update(other)
+        return new_dataset
 
     def __len__(self):
         '''
@@ -238,12 +245,13 @@ class BaseDataset:
         '''
 
         data = deepcopy(self)
+
         def _sort_func(i):
             if func is not None:
                 return func(self._get_base_item(i))
             return self.imgs[i].name
 
-        idxs = sorted(list(range(len(self))),  key=_sort_func, reverse=reverse)
+        idxs = sorted(list(range(len(self))), key=_sort_func, reverse=reverse)
         return self.filter_by_idxs(idxs)
 
     @classmethod
@@ -475,25 +483,26 @@ class BaseDataset:
             samples.append(sample)
 
         dataset.add_samples(samples)
+        dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
         return dataset
 
     def show(self, new=False):
         from datetime import datetime
-        from ..integrations.fiftyone.utils import get_session, get_session_info
-        session = get_session()
         now_time = datetime.now()
         name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
-        dataset = self.to_fiftyone(name)
-        session.dataset = dataset
-        if new:
-            session.show()
-        else:
-            print('''
-                    If the window is not displayed, 
-                    please click the link below to open it in a new window, 
-                    or specify new=True to display it in jupyter
-                    ''')
-            print(get_session_info())
+        fiftyone_dataset = self.to_fiftyone(name)
+        show_fiftyone_dataset(fiftyone_dataset, new)
+        pd_data = self.infos.to_dataframe()
+        label_set = pd_data['label'].unique().tolist()
+        new_label_set = []
+        for label in label_set:
+            if not label.startswith('p_'):
+                new_label_set.append(label)
+        for label in label_set:
+            if label.startswith('p_'):
+                new_label_set.append(label)
+        plot = get_interactive_tab(new_label_set, pd_data, self.infos[0].image_size)
+        return plot
 
     def show_dist(self):
         self.infos.show_dist()

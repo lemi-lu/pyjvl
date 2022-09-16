@@ -3,7 +3,6 @@ Copyright (C) 2022 JABIL
 
 '''
 import numpy as np
-import pandas as pd
 
 __all__ = ['add_iou_columns', 'EvalMultiClassifications']
 
