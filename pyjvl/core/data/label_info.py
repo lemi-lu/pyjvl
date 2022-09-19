@@ -3,6 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 import random
+import math
 from copy import deepcopy
 import numpy as np
 import torch
@@ -550,6 +551,23 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     def scale(self, ratio):
         raise NotImplementedError
 
+    def get_propertys(self):
+        propertys_list = ['center_x', 'center_y', 'area', 'perimeter', 'compactness', 'circularity']
+        propertys_dict = {}
+        for key in propertys_list:
+            propertys_dict[key] = []
+        for index, polygon in enumerate(self['polygons']):
+            center = get_polygon_center(polygon)
+            perimeter = get_polygon_perimeter(polygon)
+            area = get_polygon_area(polygon)
+            propertys_dict['center_x'].append(center[0])
+            propertys_dict['center_y'].append(center[1])
+            propertys_dict['perimeter'].append(perimeter)
+            propertys_dict['compactness'].append(get_compactness(area, perimeter))
+            propertys_dict['circularity'].append(get_polygon_circularity(polygon, area, center))
+            propertys_dict['area'].append(area)
+        return propertys_dict
+
 
 class SemanticSegmLabelInfo(BaseLabelInfo):
     '''
@@ -606,12 +624,10 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
+
         mask = ground_truth_info.to_mask(dataset_info.labelset)
-        label = fo.Segmentation(mask=mask)
         sample['labels'] = self['labels']
-        sample['ground_truth'] = label
-        if len(predict_info['labels']) == 0:
-            return sample
+        sample['ground_truth'] = fo.Segmentation(mask=mask)
         mask = predict_info.to_mask(dataset_info.labelset)
         sample["predictions"] = fo.Segmentation(mask=mask)
         return sample
@@ -679,6 +695,19 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
     def scale(self, ratio):
         raise NotImplementedError
+
+    def get_propertys(self):
+        propertys_list = ['center_x', 'center_y', 'area']
+        propertys_dict = {}
+        for key in propertys_list:
+            propertys_dict[key] = []
+        for index, region in enumerate(self['regions']):
+            center = get_region_center(region)
+            area = get_region_area(region)
+            propertys_dict['center_x'].append(center[0])
+            propertys_dict['center_y'].append(center[1])
+            propertys_dict['area'].append(area)
+        return propertys_dict
 
 
 class BaseLabelInfoList(list):

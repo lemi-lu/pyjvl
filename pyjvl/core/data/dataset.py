@@ -74,7 +74,7 @@ class BaseDataset:
 
     def filter_by_fiftyone_selected(self):
         from pathlib import Path
-        from ..integrations.fiftyone.utils import get_session, get_session_info
+        from ..integrations.fiftyone.utils import get_session
         session = get_session()
         idxs = []
         if session.view is None:
@@ -494,14 +494,7 @@ class BaseDataset:
         show_fiftyone_dataset(fiftyone_dataset, new)
         pd_data = self.infos.to_dataframe()
         label_set = pd_data['label'].unique().tolist()
-        new_label_set = []
-        for label in label_set:
-            if not label.startswith('p_'):
-                new_label_set.append(label)
-        for label in label_set:
-            if label.startswith('p_'):
-                new_label_set.append(label)
-        plot = get_interactive_tab(new_label_set, pd_data, self.infos[0].image_size)
+        plot = get_interactive_tab(label_set, pd_data, self.infos[0].image_size)
         return plot
 
     def show_dist(self):

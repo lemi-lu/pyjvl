@@ -59,7 +59,7 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
 
     def get_valid_data(pd_data, columns, axis):
         label_dict = {}
-        for index, label in enumerate(label_set):
+        for index, label in enumerate(get_labelset_selector()):
             label_dict[label] = index
         split_dict = {'train': 1, 'val': 2, 'test': 3}
         if_predict_dict = {'True': 1, 'False': 2}
@@ -89,25 +89,6 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
                 color_dict[label] = color_dict[label[2:]]
         return pd_data['label'].map(color_dict)
 
-    def set_range(fig, x_axis, y_axis):
-        if img_shape is not None and x_axis == 'center_x':
-            fig.layout.xaxis.range = (0, img_shape[1])
-        elif x_axis in ['label', 'split_type', 'if_predict']:
-            fig.layout.xaxis.autorange = True
-        else:
-            data_min = pd_data[x_axis].min()
-            data_max = pd_data[x_axis].max()
-            fig.layout.xaxis.range = (data_min - data_max * 0.1, data_max * 1.1)
-
-        if img_shape is not None and y_axis == 'center_y':
-            fig.layout.yaxis.range = (img_shape[0], 0)
-        elif y_axis in ['label', 'split_type', 'if_predict']:
-            fig.layout.yaxis.autorange = True
-        else:
-            data_min = pd_data[y_axis].min()
-            data_max = pd_data[y_axis].max()
-            fig.layout.yaxis.range = (data_min - data_max * 0.1, data_max * 1.1)
-
     def get_trace(pd_data, x, y, s):
         shape_dict = {'False': 'circle', 'True': 'star'}
         trace = go.Scatter(x=get_valid_data(pd_data, x, 'x'),
@@ -122,43 +103,108 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
 
     def get_figure(pd_data, x, y, s):
         trace = get_trace(pd_data, x, y, s)
-        layout = dict(xaxis=dict(title=x, tickfont=dict(size=16), titlefont=dict(size=20)),
-                      yaxis=dict(title=y, tickfont=dict(size=16), titlefont=dict(size=20)),
-                      height=600, margin=dict(l=20, r=20, b=20, t=20, pad=10),
-                      )
-        fig = go.FigureWidget(data=[trace], layout=layout)
-        set_range(fig, x, y)
+        fig = go.FigureWidget(data=[trace])
+        update_layout(fig, x, y)
         return fig
 
     def update_axes(x_axis, y_axis, s_axis):
-        cur_data = pd_data[pd_data.label.isin(labelset_selector.value)]
+        labelset_selector = get_labelset_selector()
+        cur_data = pd_data[pd_data.label.isin(labelset_selector)]
         cur_data.index = list(range(cur_data.shape[0]))
-        scatter.x = get_valid_data(cur_data, x_axis, 'x')
-        scatter.y = get_valid_data(cur_data, y_axis, 'y')
-        set_range(f, x_axis, y_axis)
-        scatter.marker['size'] = get_valid_data(cur_data, s_axis, 's')
-        with f.batch_update():
-            f.layout.xaxis.title = x_axis
-            f.layout.yaxis.title = y_axis
-        f.layout.xaxis.tickfont = dict(size=16)
-        f.layout.xaxis.titlefont = dict(size=20)
-        f.layout.yaxis.tickfont = dict(size=16)
-        f.layout.yaxis.titlefont = dict(size=20)
+        f.update_traces(get_trace(cur_data, x_axis, y_axis, s_axis))
+        update_layout(f, w1.value, w2.value)
 
     def update_select(message):
         scatter.selectedpoints = None
-        label_list = message['new']
+        label_list = get_labelset_selector()
         cur_data = pd_data[pd_data.label.isin(label_list)]
         f.update_traces(get_trace(cur_data, w1.value, w2.value, w3.value))
-        f.layout.xaxis.tickfont = dict(size=16)
-        f.layout.xaxis.titlefont = dict(size=20)
-        f.layout.yaxis.tickfont = dict(size=16)
-        f.layout.yaxis.titlefont = dict(size=20)
+        update_layout(f, w1.value, w2.value)
+
+    def update_layout(fig, x_axis, y_axis):
+        categoryorder_x = 'array'
+        if x_axis == 'label':
+            categoryarray_x = get_labelset_selector()
+        elif x_axis == 'split_type':
+            categoryarray_x = ['train', 'val', 'test']
+        else:
+            categoryorder_x = 'trace'
+            categoryarray_x = []
+
+        categoryorder_y = 'array'
+        if y_axis == 'label':
+            categoryarray_y = get_labelset_selector()
+        elif y_axis == 'split_type':
+            categoryarray_y = ['train', 'val', 'test']
+        else:
+            categoryorder_y = 'trace'
+            categoryarray_y = []
+
+        if img_shape is not None and x_axis == 'center_x':
+            x_range = (0, img_shape[1])
+            x_autorange = False
+        elif x_axis in ['label', 'split_type', 'if_predict']:
+            x_autorange = True
+            x_range = None
+        else:
+            data_min = pd_data[x_axis].min()
+            data_max = pd_data[x_axis].max()
+            x_range = (data_min - data_max * 0.1, data_max * 1.1)
+            x_autorange = False
+
+        if img_shape is not None and y_axis == 'center_y':
+            y_range = (img_shape[0], 0)
+            y_autorange = False
+        elif y_axis in ['label', 'split_type', 'if_predict']:
+            y_autorange = True
+            y_range = None
+        else:
+            data_min = pd_data[y_axis].min()
+            data_max = pd_data[y_axis].max()
+            y_range = (data_min - data_max * 0.1, data_max * 1.1)
+            y_autorange = False
+
+        fig.update_layout(
+            xaxis=dict(
+                title=x_axis,
+                tickfont=dict(size=16),
+                titlefont=dict(size=20),
+                showgrid=True,
+                categoryorder=categoryorder_x,
+                categoryarray=categoryarray_x,
+                range=x_range,
+                autorange=x_autorange
+            ),
+            yaxis=dict(
+                title=y_axis,
+                tickfont=dict(size=16),
+                titlefont=dict(size=20),
+                showgrid=True,
+                categoryorder=categoryorder_y,
+                categoryarray=categoryarray_y,
+                range=y_range,
+                autorange=y_autorange
+            ),
+            width=600, height=600,
+            showlegend=False,
+            margin=dict(l=20, r=20, b=20, t=20, pad=10),
+        )
+
+    def get_labelset_selector():
+        labelset_selector = []
+        for label in ground_truth_labelset_selector.value:
+            if label != 'none':
+                labelset_selector.append(label)
+        for label in predict_labelset_selector.value:
+            if label != 'none':
+                labelset_selector.append('p_' + label)
+        return labelset_selector
 
     def selection(trace, points, selector):
         point_inds = points.point_inds
         select_df = None
-        cur_data = pd_data[pd_data.label.isin(labelset_selector.value)]
+        labelset_selector = get_labelset_selector()
+        cur_data = pd_data[pd_data.label.isin(labelset_selector)]
         cur_data.index = list(range(cur_data.shape[0]))
         if len(point_inds) != 0:
             select_df = cur_data.loc[point_inds, :]
@@ -188,20 +234,46 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
     for index, sample in enumerate(fiftyone_dataset):
         sample_id_lst.append(sample.id)
     dataset_type = fiftyone_dataset[sample_id_lst[0]].ground_truth.__class__.__name__
-    f = get_figure(pd_data, 'label', 'split_type', 'constant')
+
+    ground_truth_label_set = ['none']
+    predict_label_set = ['none']
+    for label in label_set:
+        if not label.startswith('p_'):
+            ground_truth_label_set.append(label)
+    for label in label_set:
+        if label.startswith('p_'):
+            predict_label_set.append(label[2:])
+
     valid_columns = [i for i in pd_data.columns if i not in ['img_idx', 'label_idx']]
-    w1 = widgets.Dropdown(options=valid_columns, value='label')
-    w2 = widgets.Dropdown(options=valid_columns, value='split_type')
-    w3 = widgets.Dropdown(options=valid_columns, value='constant')
-    axis_dropdowns = interactive(update_axes, x_axis=w1, y_axis=w2, s_axis=w3)
-    labelset_selector = widgets.SelectMultiple(
-        options=label_set,
-        value=label_set,
-        rows=min(len(label_set), 20),
+    ground_truth_labelset_selector = widgets.SelectMultiple(
+        options=ground_truth_label_set,
+        value=ground_truth_label_set,
+        rows=min(len(ground_truth_label_set), 10),
         disabled=False)
-    labelset_selector.observe(update_select, names='value')
+    predict_labelset_selector = widgets.SelectMultiple(
+        options=predict_label_set,
+        value=predict_label_set,
+        rows=min(len(predict_label_set), 10),
+        disabled=False)
+
+    if 'center_x' not in valid_columns:
+        f = get_figure(pd_data, 'label', 'split_type', 'constant')
+        w1 = widgets.Dropdown(options=valid_columns, value='label')
+        w2 = widgets.Dropdown(options=valid_columns, value='split_type')
+        w3 = widgets.Dropdown(options=valid_columns, value='constant')
+    else:
+        f = get_figure(pd_data, 'center_x', 'center_y', 'area')
+        w1 = widgets.Dropdown(options=valid_columns, value='center_x')
+        w2 = widgets.Dropdown(options=valid_columns, value='center_y')
+        w3 = widgets.Dropdown(options=valid_columns, value='area')
+
+    axis_dropdowns = interactive(update_axes, x_axis=w1, y_axis=w2, s_axis=w3)
+    ground_truth_labelset_selector.observe(update_select, names='value')
+    predict_labelset_selector.observe(update_select, names='value')
     scatter = f.data[0]
     scatter.on_selection(selection)
     return VBox((HBox(axis_dropdowns.children),
-                 HBox((f, VBox([labelset_selector], layout=Layout(justify_content='center'))))
+                 HBox((f, VBox([widgets.Label('ground_truth'), ground_truth_labelset_selector,
+                                widgets.Label('predict'), predict_labelset_selector],
+                               layout=Layout(justify_content='center'))))
                  ))
