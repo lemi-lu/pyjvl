@@ -31,6 +31,24 @@ def test_available_registry():
     print(Classifier.available_heads())
 
 
+def test_optimizers_with_schedulers():
+
+    data_info = DatasetInfo(["a", "b", "c"])
+    trainer = pl.Trainer()
+    for optim in Classifier.available_optimizers():
+        for sch in Classifier.available_lr_schedulers():
+            print(optim, sch)
+            try:
+                model = Classifier(data_info, optimizer=optim,
+                                   lr_scheduler=sch,
+                                   learning_rate=1e-3)
+                model.trainer = trainer
+                model.configure_optimizers()
+            except Exception as e:
+                print(e)
+
+
+
 def test_train_and_predict():
     labels = ["a", "b", "c", "d"]
     size = 10

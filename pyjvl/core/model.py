@@ -59,7 +59,9 @@ class GeneralModel(pl.LightningModule):
         model_parameters = filter(lambda p: p.requires_grad, self.parameters())
         optimizer: Optimizer = optimizer_fn(model_parameters, **optimizers_kwargs)
         if self.lr_scheduler is not None:
-            return self._instantiate_lr_scheduler(optimizer)
+            return self._instantiate_lr_scheduler(optimizer, self.learning_rate,
+                                                  self.trainer.max_steps,
+                                                  self.trainer.max_epochs)
         return optimizer
 
     @classmethod
@@ -133,11 +135,25 @@ class GeneralModel(pl.LightningModule):
                                                          with_arguments=True)
         return deepcopy(lr_scheduler_fn)
 
-    def _instantiate_lr_scheduler(self, optimizer: Optimizer) -> Dict[str, Any]:
+    def _instantiate_lr_scheduler(self, optimizer: Optimizer, learning_rate:float,
+                                  max_steps: int, max_epochs: int) -> Dict[str, Any]:
+
+        # set `interval` according to `max_steps` and `max_epochs` config.
+        if max_steps == -1 or max_steps is None:
+            interval = "epoch"
+            if max_epochs is None or max_epochs == -1:
+                rounds = 1000
+            else:
+                rounds = max_epochs
+        else:
+            interval = "step"
+            rounds = max_steps
+
+
         default_scheduler_config = {
             "scheduler": None,
             "name": None,
-            "interval": "epoch",
+            "interval": interval,
             "frequency": 1,
             "monitor": None,
             "strict": True,
@@ -146,19 +162,20 @@ class GeneralModel(pl.LightningModule):
             lr_scheduler_data = self.get_lr_scheduler_from_registry(self.lr_scheduler)
             lr_scheduler_fn = lr_scheduler_data.module
             lr_scheduler_config = default_scheduler_config
-            ls_scheduler_kwargs = deepcopy(lr_scheduler_data.kwargs)
+            ls_scheduler_presets = deepcopy(lr_scheduler_data.kwargs)
             for key, value in lr_scheduler_config.items():
-                lr_scheduler_config[key] = ls_scheduler_kwargs.pop(key, None) or value
+                lr_scheduler_config[key] = ls_scheduler_presets.pop(key, None) or value
 
         elif isinstance(self.lr_scheduler, Callable):
             lr_scheduler_fn = self.lr_scheduler
             lr_scheduler_config = default_scheduler_config
-            ls_scheduler_kwargs = {}
         else:
             raise TypeError(f"The scheduler must be a str or callable object. but get {type(self.lr_scheduler)}")
 
         # Return a scheduler config or callable
-        lr_scheduler: Union[_LRScheduler, Dict[str, Any]] = lr_scheduler_fn(optimizer, **ls_scheduler_kwargs)
+        lr_scheduler: Union[_LRScheduler, Dict[str, Any]] = lr_scheduler_fn(optimizer=optimizer,
+                                                                            learning_rate=learning_rate,
+                                                                            rounds = rounds)
 
         if isinstance(lr_scheduler, Dict):
             return lr_scheduler
