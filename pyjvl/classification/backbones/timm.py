@@ -9,7 +9,7 @@ import timm
 from torch import nn
 
 from pyjvl.core.registry import Registry
-
+from pyjvl.core.blacklists.timm_backbones import BLACKLIST
 
 class _TimmBackbone(nn.Module):
 
@@ -33,8 +33,9 @@ def _fn_timm(name: str,
 
 def register_timm_backbones(register: Registry):
     for model_name in timm.list_models():
-        register(
-            module=partial(_fn_timm, model_name),
-            name=model_name,
-            package='timm',
-        )
+        if model_name not in BLACKLIST:
+            register(
+                module=partial(_fn_timm, model_name),
+                name=model_name,
+                package='timm',
+            )

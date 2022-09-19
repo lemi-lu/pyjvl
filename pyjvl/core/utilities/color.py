@@ -2,7 +2,7 @@
 Copyright (C) 2022 JABIL
 """
 
-__all__ = ['pick_color', 'get_color_list']
+__all__ = ['pick_color', 'get_color_list', 'complementary_color']
 
 COLOR_LIST = ['#ffff00', '#1ce6ff', '#ff34ff', '#ff4a46', '#008941', '#006fa6', '#a30059', '#ffdbe5', '#7a4900',
               '#0000a6', '#63ffac', '#b79762', '#004d43', '#8fb0ff', '#997d87', '#5a0007', '#809693', '#feffe6',
@@ -18,9 +18,27 @@ COLOR_LIST = ['#ffff00', '#1ce6ff', '#ff34ff', '#ff4a46', '#008941', '#006fa6', 
               '#cb7e98']
 
 
-def pick_color(index):
-    return COLOR_LIST[index % len(COLOR_LIST)]
+def complementary_color(my_hex):
+    """Returns complementary RGB color
+
+    Example:
+    complementaryColor('#ffffff')
+    '#000000'
+    """
+    if my_hex[0] == '#':
+        my_hex = my_hex[1:]
+    rgb = (my_hex[0:2], my_hex[2:4], my_hex[4:6])
+    comp = ['%02X' % (255 - int(a, 16)) for a in rgb]
+    return '#' + ''.join(comp)
 
 
-def get_color_list(labels_num):
-    return [pick_color(i) for i in range(labels_num)]
+def pick_color(index, reverse=False):
+    color = COLOR_LIST[index % len(COLOR_LIST)]
+    if reverse:
+        return complementary_color(color)
+    else:
+        return color
+
+
+def get_color_list(labels_num, reverse=False):
+    return [pick_color(i, reverse) for i in range(labels_num)]
