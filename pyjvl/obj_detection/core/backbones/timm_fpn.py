@@ -10,6 +10,7 @@ from torch import nn
 from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork, LastLevelMaxPool
 
 from pyjvl.core.registry import Registry
+from pyjvl.core.blacklists.timm_backbones import BLACKLIST
 
 
 class _TIMMBackboneWithFPN(nn.Module):
@@ -64,8 +65,9 @@ def _fn_timm_fpn(name: str,
 
 def register_timm_fpn_backbones(register: Registry):
     for model_name in timm.list_models():
-        register(
-            module=partial(_fn_timm_fpn, name=model_name),
-            name=model_name + "_fpn",
-            package='timm',
-        )
+        if model_name not in BLACKLIST:
+            register(
+                module=partial(_fn_timm_fpn, name=model_name),
+                name=model_name + "_fpn",
+                package='timm',
+            )
