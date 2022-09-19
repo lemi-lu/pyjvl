@@ -463,6 +463,7 @@ class BaseDataset:
     def to_fiftyone(self, name=None, persistent=False, overwrite=True):
         '''
         dataset to fiftyone_dataset
+        dataset name start with temp_ and add the current date and time
         '''
         from datetime import datetime
         import fiftyone as fo
@@ -487,14 +488,19 @@ class BaseDataset:
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
         return dataset
 
-    def show(self, new=False):
-        from datetime import datetime
-        now_time = datetime.now()
-        name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
-        fiftyone_dataset = self.to_fiftyone(name)
-        show_fiftyone_dataset(fiftyone_dataset, new)
+    def show(self, in_jupyter=False):
+        '''
+        Displays A fiftyone dataset,
+        which is displayed in jupyter if the in_jupyter is True
+        otherwise A link will display that you can open in your browser
+        if split_label: The label axis will distinguish between prediction and ground truth
+        '''
+        fiftyone_dataset = self.to_fiftyone()
+        show_fiftyone_dataset(fiftyone_dataset, in_jupyter)
         pd_data = self.infos.to_dataframe()
         label_set = pd_data['label'].unique().tolist()
+        if len(self.infos) == 0:
+            raise ValueError('The data set is empty!')
         plot = get_interactive_tab(label_set, pd_data, self.infos[0].image_size)
         return plot
 

@@ -873,25 +873,44 @@ class BaseLabelInfoList(list):
 
     def to_dataframe(self):
         import pandas as pd
-        base_list = ['img_idx', 'label_idx', 'label', 'scores', 'split_type', 'if_predict', 'constant']
+        base_list = ['img_idx', 'label_idx', 'label', 'score', 'split_type', 'if_predict', 'constant']
         base_dict = {}
         for key in base_list:
             base_dict[key] = []
         for index, info in enumerate(self):
+            predict_count = 0
             for index2, (label, score) in enumerate(zip(info['labels'], info['scores'])):
-                base_dict['img_idx'].append(index)
-                if score is not None:
+                predict_scores = [i for i in info['scores'] if i is not None]
+                max_predict_scores = 1
+                if len(predict_scores) != 0:
+                    max_predict_scores = max(predict_scores)
+                if score is not None and self.is_multi_label():
+                    predict_count += 1
                     base_dict['label'].append('p_' + label)
-                    base_dict['label_idx'].append(-1)
+                    base_dict['label_idx'].append(-1 * predict_count)
                     base_dict['if_predict'].append('True')
-                    base_dict['scores'].append(info['scores'][index2])
+                    base_dict['score'].append(info['scores'][index2])
+                    base_dict['img_idx'].append(index)
+                    base_dict['split_type'].append(info.split_type)
+                    base_dict['constant'].append(1)
+                elif score is not None and not self.is_multi_label():
+                    if score == max_predict_scores:
+                        predict_count += 1
+                        base_dict['label'].append('p_' + label)
+                        base_dict['label_idx'].append(-1 * predict_count)
+                        base_dict['if_predict'].append('True')
+                        base_dict['score'].append(info['scores'][index2])
+                        base_dict['img_idx'].append(index)
+                        base_dict['split_type'].append(info.split_type)
+                        base_dict['constant'].append(1)
                 else:
                     base_dict['label'].append(label)
                     base_dict['label_idx'].append(index2)
                     base_dict['if_predict'].append('False')
-                    base_dict['scores'].append(1)
-                base_dict['split_type'].append(info.split_type)
-                base_dict['constant'].append(1)
+                    base_dict['score'].append(1)
+                    base_dict['img_idx'].append(index)
+                    base_dict['split_type'].append(info.split_type)
+                    base_dict['constant'].append(1)
         pd_data = pd.DataFrame.from_dict(base_dict)
         extra_dict = {}
         for info in self:
