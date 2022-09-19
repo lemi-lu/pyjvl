@@ -69,7 +69,7 @@ class BaseEval:
         '''
         from fiftyone import ViewField as FF
         fields = self._get_field_list(fields)
-        dataset_view = self.dataset.to_fiftyone().match_tags(fields)
+        dataset_view = self.session.dataset.match_tags(fields)
         if confidence is not None:
             dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence)
         self.dataset_view = dataset_view
@@ -115,10 +115,11 @@ class BaseEval:
         fields = self._get_field_list(fields)
         if classes is None:
             classes = self._filter_class_list(fields)
-        results = self._eval(fields, iou=iou)
-        print('mAP:', results.mAP())
-        plot = results.plot_pr_curves(classes=classes)
-        plot.show()
+        if len(classes) != 0:
+            results = self._eval(fields, iou=iou)
+            print('mAP:', results.mAP())
+            plot = results.plot_pr_curves(classes=classes)
+            plot.show()
 
     def sort_by(self, key='eval_tp', reverse=True):
         self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
@@ -234,7 +235,7 @@ class SemanticSegmEval(BaseEval):
             "predictions",
             gt_field="ground_truth",
             eval_key="eval_simple",
-            mask_targets=self.session.dataset.mask_targets['predictions']
+            mask_targets=self.session.dataset.default_mask_targets
         )
         for sample in dataset_view:
             mask = sample.ground_truth.mask
