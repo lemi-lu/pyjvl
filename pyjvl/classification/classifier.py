@@ -15,7 +15,6 @@ from torch import Tensor
 from torch import nn
 from torch.utils.data import DataLoader
 from torchmetrics import Metric, F1Score, Accuracy
-from tqdm import auto
 
 from pyjvl import ClassificationDataset
 from pyjvl.classification.backbones import CLASSIFIER_BACKBONES
@@ -24,6 +23,7 @@ from pyjvl.core.data import DatasetInfo
 from pyjvl.core.model import GeneralModel
 from pyjvl.core.registry import Registry
 from pyjvl.core.utilities.apply_func import get_callable_dict
+from pyjvl.core.utilities import tqdm
 
 
 class OutputKeys(Enum):
@@ -207,7 +207,7 @@ class Classifier(GeneralModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, topk, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in auto.tqdm(dataloader):
+        for images, infos in tqdm(dataloader):
             images = images.to(self.device)
             outs = self.predict(images, **kwargs)
             topk_scores, topk_indices = torch.topk(outs, topk, dim=-1)

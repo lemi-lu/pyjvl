@@ -9,11 +9,11 @@ from typing import Union, Callable, Tuple, List, Dict
 from torch import nn
 from torch.utils.data import DataLoader
 from torchmetrics.detection import MeanAveragePrecision
-from tqdm import auto
 
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import ObjDetectionDataset
 from pyjvl.core.model import GeneralModel
+from pyjvl.core.utilities import tqdm
 
 
 class Detection(GeneralModel):
@@ -67,7 +67,7 @@ class Detection(GeneralModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in auto.tqdm(dataloader):
+        for images, infos in tqdm(dataloader):
             images = images.to(self.device)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs
