@@ -6,7 +6,6 @@ import random
 import math
 from copy import deepcopy
 import numpy as np
-import torch
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -238,6 +237,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         return self['boxes']
 
     def to_tensor(self, img_w, img_h):
+        import torch
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['boxes'] = torch.as_tensor(info_t['boxes'], dtype=torch.float32)
@@ -426,6 +426,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         return self['rot_boxes']
 
     def to_tensor(self, img_w, img_h):
+        import torch
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['rot_boxes'] = torch.as_tensor(info_t['rot_boxes'], dtype=torch.float32)

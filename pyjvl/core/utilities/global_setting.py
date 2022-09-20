@@ -29,13 +29,4 @@ def _in_notebook():
 IN_NOTEBOOK = _in_notebook()
 
 
-__all__ = ['set_gpu_visible', 'IN_NOTEBOOK']
-
-
-def set_gpu_visible(devices):
-    '''
-    devices (int or str): 0 or '0,1,2,3'
-    '''
-    if 'torch' in sys.modules:
-        print('You should call `set_gpu_visible(...)` before `import torch`!!!')
-    os.environ["CUDA_VISIBLE_DEVICES"] = str(devices)
+__all__ = ['IN_NOTEBOOK']

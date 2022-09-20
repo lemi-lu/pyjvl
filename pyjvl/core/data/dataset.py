@@ -3,7 +3,6 @@ Copyright (C) 2022 JABIL
 
 '''
 from copy import deepcopy
-from torchvision.transforms.functional import to_tensor
 from ..utilities import *
 from .label_info import *
 from ..evaluation import *
@@ -433,6 +432,7 @@ class BaseDataset:
     def _to_tensor(self, item):
         ''' convert numpy format to torch.Tensor format
         '''
+        from torchvision.transforms.functional import to_tensor
         item['img'] = to_tensor(item['img'].copy())
         c, h, w = item['img'].shape
         item['info'] = item['info'].to_tensor(w, h)
