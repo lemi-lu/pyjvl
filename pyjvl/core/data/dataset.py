@@ -480,8 +480,9 @@ class BaseDataset:
                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
+        dataset_info = self.dataset_info()
         for img_path, info in zip(self.imgs, self.infos):
-            sample = info.to_sample(img_path, self.dataset_info())
+            sample = info.to_sample(img_path, dataset_info)
             samples.append(sample)
 
         dataset.add_samples(samples)

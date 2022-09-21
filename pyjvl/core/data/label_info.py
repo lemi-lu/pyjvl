@@ -723,9 +723,10 @@ class BaseLabelInfoList(list):
     def labels(self):
         labels = []
         for info in self:
-            ground_truth_info = info.get_ground_truth_info()
-            if ground_truth_info['labels']:
-                labels += info['labels']
+            gt_labels = [label for label, score in zip(info['labels'], info['scores'])
+                         if score is None]
+            if gt_labels:
+                labels += gt_labels
             else:
                 labels += ['background']
         return labels
@@ -1024,9 +1025,9 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def labels(self):
         labels = ['background']
         for info in self:
-            ground_truth_info = info.get_ground_truth_info()
-            if ground_truth_info['labels']:
-                labels += ground_truth_info['labels']
+            gt_labels = [label for label, score in zip(info['labels'], info['scores'])
+                         if score is None]
+            labels += gt_labels
         return labels
 
     def nms(self, iou_threshold=0.5):
