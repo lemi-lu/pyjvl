@@ -121,7 +121,7 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
                 data = pd_data[columns] + 6
             else:
                 data = (pd_data[columns] - pd_data[columns].min()) / (
-                            pd_data[columns].max() - pd_data[columns].min()) * 15 + 5
+                        pd_data[columns].max() - pd_data[columns].min()) * 15 + 5
         else:
             if columns == 'label':
                 data = pd_data[columns].map(label_xy_dict)
@@ -373,6 +373,6 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
                  HBox((f, VBox([widgets.Label('ground_truth'), ground_truth_labelset_selector,
                                 widgets.Label('predict'), predict_labelset_selector,
                                 widgets.Label('split_label'), split_label_dropdown,
-                                widgets.Label('confidence'), score_range_slider],
+                                score_range_slider],
                                layout=Layout(justify_content='center'))))
                  ))

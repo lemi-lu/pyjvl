@@ -5,10 +5,10 @@ Copyright (C) 2022 JABIL
 
 import numpy as np
 import math
-from .region import rle_to_mask
 
 __all__ = ['get_polygon_center', 'get_polygon_perimeter', 'get_polygon_area', 'get_polygon_circularity',
-           'get_compactness', 'get_distance', 'get_region_center', 'get_region_area']
+           'get_compactness', 'get_distance', 'get_mask_center', 'get_mask_area', 'get_region_center',
+           'get_region_area']
 
 
 def get_distance(p, q):
@@ -71,8 +71,7 @@ def get_polygon_circularity(polygon, area, center):
     return area / (max_distance ** 2 * math.pi)
 
 
-def get_region_center(region):
-    mask = rle_to_mask(region)
+def get_mask_center(mask):
     x_sum = np.sum(mask, axis=0)
     y_sum = np.sum(mask, axis=1)
     a_sum = np.sum(x_sum)
@@ -84,6 +83,32 @@ def get_region_center(region):
     return center
 
 
-def get_region_area(region):
-    mask = rle_to_mask(region)
+def get_mask_area(mask):
     return np.sum(mask).item()
+
+
+def get_region_center(region):
+    max_y = 0
+    max_x = 0
+    for r in region:
+        max_x = max(max_x, r[1] + 1)
+        max_y = max(max_y, r[2] + 1)
+    x_array = np.zeros(max_x)
+    y_array = np.zeros(max_y)
+    for r in region:
+        y_array[r[2]] += r[1] - r[0] + 1
+        x_array[r[0]:r[1]] += 1
+    x_scale = np.arange(x_array.shape[0])
+    y_scale = np.arange(y_array.shape[0])
+    a_sum = np.sum(x_array)
+    center_x = np.sum(x_array * x_scale) / a_sum
+    center_y = np.sum(y_array * y_scale) / a_sum
+    center = (center_x.item(), center_y.item())
+    return center
+
+
+def get_region_area(region):
+    area = 0
+    for r in region:
+        area += r[1] - r[0] + 1
+    return area

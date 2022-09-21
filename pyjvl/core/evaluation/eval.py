@@ -25,7 +25,7 @@ class BaseEval:
             raise ValueError('The predict information does not exist. Perform the predict first!')
         self.dataset = dataset
         self.session = get_session()
-        self.dataview = None
+        dataset.show()
         labelset = deepcopy(dataset.labelset())
         if 'background' in labelset:
             labelset.remove('background')
@@ -121,8 +121,131 @@ class BaseEval:
             plot = results.plot_pr_curves(classes=classes)
             plot.show()
 
-    def sort_by(self, key='eval_tp', reverse=True):
+    def sort_by(self, key, reverse=True):
         self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
+
+    def export_error_to_dltp(self, dltp_path):
+        if self.session.dataset is None:
+            raise ValueError("No dataset!")
+        new_imgs = []
+        new_infos = []
+        ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
+        predict_infos = self.dataset.infos.get_predict_infos()
+        for sample in self.dataset:
+            idx = sample.index
+            info = deepcopy(ground_truth_infos[idx])
+            new_imgs.append(sample.filepath)
+            if sample.ground_truth.__class__.__name__ == 'Detections':
+                ground_truth = sample.ground_truth.detections
+                predict = sample.predictions.detections
+                infos_key = 'boxes'
+                info_key = 'box'
+            elif sample.ground_truth.__class__.__name__ == 'Polylines':
+                ground_truth = sample.ground_truth.polylines
+                predict = sample.predictions.polylines
+                if 'rot_boxes' in predict_infos[0].keys():
+                    infos_key = 'rot_boxes'
+                    info_key = 'rot_box'
+                else:
+                    infos_key = 'polygons'
+                    info_key = 'polygon'
+            else:
+                raise ValueError('dataset type not support!')
+            for label in ground_truth:
+                eval_type = label.eval
+                index = label.index
+                if eval_type != 'tp':
+                    info['labels'][index] = 'missing:' + info['labels'][index]
+            for label in predict:
+                eval_type = label.eval
+                index = label.index
+                if eval_type != 'tp':
+                    new_label = 'predict:' + predict_infos[idx]['labels'][index]
+                    annotation = predict_infos[idx][infos_key][index]
+                    info.append({'label': new_label, info_key: annotation})
+
+
+
+            if sample.ground_truth.__class__.__name__ == 'Detections':
+                for label in sample.ground_truth.detections:
+                    eval_type = label.eval
+                    index = label.index
+                    if eval_type != 'tp':
+                        info['labels'][index] = 'missing:' + info['labels'][index]
+                for label in sample.predictions.detections:
+                    eval_type = label.eval
+                    index = label.index
+                    if eval_type != 'tp':
+                        new_label = 'predict:' + predict_infos[idx]['labels'][index]
+                        new_box = predict_infos[idx]['boxes'][index]
+                        info.append({'label': new_label, 'box': new_box})
+            elif sample.ground_truth.__class__.__name__ == 'Polylines':
+                for label in sample.ground_truth.polylines:
+                    eval_type = label.eval
+                    index = label.index
+                    if eval_type != 'tp':
+                        info['labels'][index] = 'missing:' + info['labels'][index]
+                for label in sample.predictions.polylines:
+                    eval_type = label.eval
+                    index = label.index
+                    if eval_type != 'tp':
+                        new_label = 'predict:' + predict_infos[index]['labels'][index]
+                        if 'rot_boxes' in predict_infos[idx].keys():
+                            rot_box = predict_infos[index]['rot_boxes'][index]
+                            info.append({'label': new_label, 'rot_box': rot_box})
+                        else:
+                            polygon = predict_infos[index]['polygons'][index]
+                            info.append({'label': new_label, 'polygon': polygon})
+            else:
+                raise ValueError('dataset type not support!')
+            new_infos.append(info)
+        new_dataset = self.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
+
+    def export_selected_to_dltp(self, dltp_path):
+        if self.session.view is None:
+            raise ValueError("No data is selected, please select data in fiftyone first")
+        ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
+        predict_infos = self.dataset.infos.get_predict_infos()
+        new_imgs = []
+        new_infos = []
+        for sample in self.session.view:
+            idx = sample.index
+            info = deepcopy(ground_truth_infos[idx])
+            new_imgs.append(sample.filepath)
+            missing_idx = []
+            predict_idx = []
+            if sample.ground_truth.__class__.__name__ == 'Detections':
+                for label in sample.ground_truth.detections:
+                    missing_idx.append(label.index)
+                for label in sample.predictions.detections:
+                    predict_idx.append(label.index)
+            elif sample.ground_truth.__class__.__name__ == 'Polylines':
+                for label in sample.ground_truth.polylines:
+                    missing_idx.append(label.index)
+                for label in sample.predictions.polylines:
+                    predict_idx.append(label.index)
+
+            for idx2 in missing_idx:
+                info['labels'][idx2] = 'missing:' + info['labels'][idx2]
+            for idx2 in predict_idx:
+                if 'boxes' in predict_infos[idx].keys():
+                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
+                    new_box = predict_infos[idx]['boxes'][idx2]
+                    info.append({'label': new_label, 'box': new_box})
+                elif 'rot_boxes' in predict_infos[idx].keys():
+                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
+                    new_box = predict_infos[idx]['rot_boxes'][idx2]
+                    info.append({'label': new_label, 'rot_box': new_box})
+                elif 'polygons' in predict_infos[idx].keys():
+                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
+                    new_box = predict_infos[idx]['polygons'][idx2]
+                    info.append({'label': new_label, 'polygon': new_box})
+                else:
+                    raise ValueError('The prediction information format is not support')
+            new_infos.append(info)
+        new_dataset = self.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
 
 
 class SingleClassificationEval(BaseEval):

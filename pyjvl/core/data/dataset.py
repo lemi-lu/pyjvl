@@ -73,16 +73,15 @@ class BaseDataset:
         self.color_mode = color_mode
 
     def filter_by_fiftyone_selected(self):
-        from pathlib import Path
         from ..integrations.fiftyone.utils import get_session
         session = get_session()
-        idxs = []
         if session.view is None:
             raise ValueError("No data is selected, please select data in fiftyone first")
+        idx = []
         for sample in session.view:
-            idx = self.imgs.index(Path(sample.filepath))
-            idxs.append(idx)
-        new_dataset = self.filter_by_idxs(idxs)
+            if sample.index not in idx:
+                idx.append(sample.index)
+        new_dataset = self.filter_by_idxs(idx)
         return new_dataset
 
     def update_from_dltp(self, dltp_path):
@@ -480,8 +479,9 @@ class BaseDataset:
                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
-        for img_path, info in zip(self.imgs, self.infos):
+        for index, (img_path, info) in enumerate(zip(self.imgs, self.infos)):
             sample = info.to_sample(img_path, self.dataset_info())
+            sample['index'] = index
             samples.append(sample)
 
         dataset.add_samples(samples)
@@ -495,6 +495,7 @@ class BaseDataset:
         otherwise A link will display that you can open in your browser
         if split_label: The label axis will distinguish between prediction and ground truth
         '''
+        from IPython.display import display
         fiftyone_dataset = self.to_fiftyone()
         show_fiftyone_dataset(fiftyone_dataset, in_jupyter)
         pd_data = self.infos.to_dataframe()
@@ -502,7 +503,7 @@ class BaseDataset:
         if len(self.infos) == 0:
             raise ValueError('The data set is empty!')
         plot = get_interactive_tab(label_set, pd_data, self.infos[0].image_size)
-        return plot
+        display(plot)
 
     def show_dist(self):
         self.infos.show_dist()

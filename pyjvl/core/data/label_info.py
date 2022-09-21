@@ -267,15 +267,17 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
-        sample['ground_truth'] = fo.Detections(
-            detections=[fo.Detection(label=label, bounding_box=real_to_scale(ltrb_to_ltwh(box),
-                                                                             img_shape=self.image_size)) for label, box
-                        in zip(ground_truth_info['labels'], ground_truth_info['boxes'])])
+        sample['ground_truth'] = fo.Detections(detections=[fo.Detection(label=label, index=index,
+                                                                        bounding_box=real_to_scale(ltrb_to_ltwh(box),
+                                                                                                   img_shape=self.image_size))
+                                                           for index, (label, box) in enumerate(
+                zip(ground_truth_info['labels'], ground_truth_info['boxes']))])
 
         if len(predict_info['labels']) == 0:
             return sample
         detections = []
-        for label, score, box in zip(predict_info['labels'], predict_info['scores'], predict_info['boxes']):
+        for index, (label, score, box) in enumerate(
+                zip(predict_info['labels'], predict_info['scores'], predict_info['boxes'])):
             if label is None:
                 break
             box = real_to_scale(ltrb_to_ltwh(box), self.image_size)
@@ -283,7 +285,8 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
                 fo.Detection(
                     label=label,
                     bounding_box=box,
-                    confidence=score
+                    confidence=score,
+                    index=index,
                 )
             )
         sample["predictions"] = fo.Detections(detections=detections)
@@ -395,19 +398,21 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
         sample['ground_truth'] = fo.Polylines(polylines=[
-            fo.Polyline(label=label, closed=True, filled=True,
+            fo.Polyline(label=label, index=index, closed=True, filled=True,
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
-            label, rot_box in zip(ground_truth_info['labels'], ground_truth_info['rot_boxes'])])
+            index, (label, rot_box) in enumerate(zip(ground_truth_info['labels'], ground_truth_info['rot_boxes']))])
         if len(predict_info['labels']) == 0:
             return sample
         polygons = []
-        for label, score, rot_box in zip(predict_info['labels'], predict_info['scores'], predict_info['rot_boxes']):
+        for index, (label, score, rot_box) in enumerate(
+                zip(predict_info['labels'], predict_info['scores'], predict_info['rot_boxes'])):
             if label is None:
                 break
             polygon = [real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]
             polygons.append(
                 fo.Polyline(
                     label=label,
+                    index=index,
                     closed=True,
                     points=polygon,
                     confidence=score, filled=True,
@@ -506,17 +511,20 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         sample['ground_truth'] = fo.Polylines(
             polylines=[fo.Polyline(label=label, closed=True, filled=True,
                                    points=[real_to_scale(polygon, img_shape=self.image_size)]) for
-                       label, polygon in zip(ground_truth_info['labels'], ground_truth_info['polygons'])])
+                       index, (label, polygon) in
+                       enumerate(zip(ground_truth_info['labels'], ground_truth_info['polygons']))])
         if len(predict_info['labels']) == 0:
             return sample
         polygons = []
-        for label, score, polygon in zip(predict_info['labels'], predict_info['scores'], predict_info['polygons']):
+        for index, (label, score, polygon) in enumerate(
+                zip(predict_info['labels'], predict_info['scores'], predict_info['polygons'])):
             if label is None:
                 break
             polygon = [real_to_scale(polygon, self.image_size)]
             polygons.append(
                 fo.Polyline(
                     label=label,
+                    index=index,
                     closed=True,
                     points=polygon,
                     confidence=score,
@@ -771,7 +779,7 @@ class BaseLabelInfoList(list):
     def random_split(self, train_pct=0.6, val_pct=0.2):
         '''
         randomly traverse the current infos,
-        select the best allocation method for each sample according to the ratio with the target target
+        select the best allocation method for each sample according to the ratio with the target
         test_pct is decided by train_pct and val_pct
         the sum of train_pct and val_pct Should be less than or equal to 1
 
