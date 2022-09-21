@@ -1,0 +1,24 @@
+{
+    "snippets" : [
+        {
+            "name" : "nvidia-smi",
+            "code" : ["!nvidia-smi"]
+        },
+        {
+            "name" : "config gpu and import pyjvl",
+            "code" : [
+                "# config gpu visible devices",
+                "%env CUDA_VISIBLE_DEVICES=3",
+                "",
+                "# import pyjvl",
+                "from pyjvl import *",
+                "",
+                "# seed everything",
+                "pl.seed_everything(1234)",
+                "",
+                "# config fiftyone",
+                "set_fiftyone_url('awase1aivcore41', 5151)"
+            ]
+        }
+    ]
+}
