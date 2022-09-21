@@ -508,9 +508,21 @@ class BaseDataset:
     def show_dist(self):
         self.infos.show_dist()
 
-    def vis(self, **kwargs):
+    def vis(self, idxs=None, ncols=5, nrows=1, size=320, sync_axes=False,
+            selected_transform='With Transform'):
+        '''
+        idxs (list of index): [1, 2, 5, ..]
+        ncols (int): number of image cols
+        nrows (int): number of image rows
+        size (int): default image widget size
+        sync_axes (bool): sync all image widget x/y axes
+        selected_transform (str): one of ['With Transform',
+                                          'Without Transform',
+                                          'Debug Transform']
+        '''
         from .vis import DatasetVis
-        return DatasetVis(self, **kwargs)
+        return DatasetVis(self, idxs=idxs, ncols=ncols, nrows=nrows,
+                size=size, sync_axes=sync_axes, selected_transform=selected_transform)
 
 
 class ClassificationDataset(BaseDataset):
