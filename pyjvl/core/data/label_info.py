@@ -74,6 +74,9 @@ class BaseLabelInfo(dict):
         for key, val in self.items():
             val[idx] = value[PluralToSingularTable[key]]
 
+    def __len__(self):
+        return len(self['labels'])
+
     def pop(self, idx):
         if not isinstance(idx, int):
             return super().pop(idx)
@@ -98,10 +101,16 @@ class BaseLabelInfo(dict):
     def filter(self, func):
         new = deepcopy(self)
         new.clear()
-        for i in range(len(self['labels'])):
+        for i in range(len(self)):
             item = self[i]
             if func(item):
                 new.append(item)
+        return new
+
+    def tfm(self, func):
+        new = deepcopy(self)
+        for i in range(len(self)):
+            new[i] = func(new[i])
         return new
 
     def get_ground_truth_info(self):

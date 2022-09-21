@@ -85,8 +85,10 @@ class BaseDataset:
         return new_dataset
 
     def update_from_dltp(self, dltp_path):
-        new_dataset = self.from_dltp(dltp_path)
-        self.update(new_dataset, refresh=True)
+        clear_dataset = self.from_dltp(dltp_path)
+        new_dataset = deepcopy(self)
+        new_dataset.update(clear_dataset)
+        return new_dataset
 
     def random_split(self, train_pct=0.6, val_pct=0.2):
         '''
@@ -123,8 +125,8 @@ class BaseDataset:
                 self.infos.append(info)
         if get_session_info() != '' and refresh:
             session = get_session()
+            session.view = None
             session.dataset = self.to_fiftyone()
-            session.refresh()
 
     def __add__(self, other):
         new_dataset = deepcopy(self)
@@ -293,6 +295,11 @@ class BaseDataset:
          """
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
 
+        def remove_miss(item):
+            if item['label'].startswith('miss:'):
+                item['label'] = item['label'][5:]
+            return item
+
         NAME_MATCH = {
             'CLASSIFICATION': 'ClassificationDataset',
             'OBJECT_DETECTION': 'ObjDetectionDataset',
@@ -305,9 +312,12 @@ class BaseDataset:
         method = db_data['project']['method'][0]
         if NAME_MATCH[method] == cls.__name__:
             imgs, infos = SqliteDltpParsing(path).to_dataset()
-            return cls(imgs, infos)
+            new_dataset = cls(imgs, infos)
         else:
             raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
+        new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].startswith('predict:'))
+        new_dataset.infos = new_dataset.infos.tfm(remove_miss)
+        return new_dataset
 
     def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
         """

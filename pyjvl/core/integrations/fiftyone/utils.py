@@ -49,6 +49,7 @@ def show_fiftyone_dataset(fiftyone_dataset, in_jupyter=False):
     global session
     global session_info
     session = get_session()
+    session.view = None
     session.dataset = fiftyone_dataset
     if in_jupyter:
         session.show()

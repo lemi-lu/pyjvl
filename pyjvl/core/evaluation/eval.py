@@ -78,12 +78,14 @@ class BaseEval:
     def _get_eval_result(self, dataset_view, iou=0.5):
         raise NotImplementedError
 
-    def _eval(self, fields='test', confidence=None, iou=0.5):
+    def _eval(self, fields='test', confidence=None, iou=0.5, refresh=False):
         '''
         get eval result
         '''
         fields = self._get_field_list(fields)
         dataset_view = self._get_field_dataset(fields, confidence)
+        if dataset_view:
+            self.session.view = dataset_view
         results = self._get_eval_result(dataset_view, iou)
         return results
 
@@ -101,12 +103,11 @@ class BaseEval:
         '''
         show_confusion_matrix from result
         '''
-        self.session.view = None
         fields = self._get_field_list(fields)
-        results = self._eval(fields, confidence, iou)
+        results = self._eval(fields, confidence, iou, refresh=True)
         plot = results.plot_confusion_matrix()
-        self.session.plots.attach(plot)
         plot.show()
+        self.session.plots.attach(plot)
 
     def show_pr_curve(self, fields='test', classes=None, iou=0.5):
         '''
@@ -124,17 +125,22 @@ class BaseEval:
     def sort_by(self, key, reverse=True):
         self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
 
-    def export_error_to_dltp(self, dltp_path):
+    def export_error_to_dltp(self, dltp_path, on_select=False):
         if self.session.dataset is None:
             raise ValueError("No dataset!")
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
         predict_infos = self.dataset.infos.get_predict_infos()
-        for sample in self.dataset:
+        if on_select:
+            iterators = self.session.dataset
+        else:
+            iterators = self.session.view
+
+        for sample in iterators:
+            if_append = False
             idx = sample.index
             info = deepcopy(ground_truth_infos[idx])
-            new_imgs.append(sample.filepath)
             if sample.ground_truth.__class__.__name__ == 'Detections':
                 ground_truth = sample.ground_truth.detections
                 predict = sample.predictions.detections
@@ -151,99 +157,24 @@ class BaseEval:
                     info_key = 'polygon'
             else:
                 raise ValueError('dataset type not support!')
+
             for label in ground_truth:
                 eval_type = label.eval
                 index = label.index
                 if eval_type != 'tp':
-                    info['labels'][index] = 'missing:' + info['labels'][index]
+                    if_append = True
+                    info['labels'][index] = 'miss:' + info['labels'][index]
             for label in predict:
                 eval_type = label.eval
                 index = label.index
                 if eval_type != 'tp':
+                    if_append = True
                     new_label = 'predict:' + predict_infos[idx]['labels'][index]
                     annotation = predict_infos[idx][infos_key][index]
                     info.append({'label': new_label, info_key: annotation})
-
-
-
-            if sample.ground_truth.__class__.__name__ == 'Detections':
-                for label in sample.ground_truth.detections:
-                    eval_type = label.eval
-                    index = label.index
-                    if eval_type != 'tp':
-                        info['labels'][index] = 'missing:' + info['labels'][index]
-                for label in sample.predictions.detections:
-                    eval_type = label.eval
-                    index = label.index
-                    if eval_type != 'tp':
-                        new_label = 'predict:' + predict_infos[idx]['labels'][index]
-                        new_box = predict_infos[idx]['boxes'][index]
-                        info.append({'label': new_label, 'box': new_box})
-            elif sample.ground_truth.__class__.__name__ == 'Polylines':
-                for label in sample.ground_truth.polylines:
-                    eval_type = label.eval
-                    index = label.index
-                    if eval_type != 'tp':
-                        info['labels'][index] = 'missing:' + info['labels'][index]
-                for label in sample.predictions.polylines:
-                    eval_type = label.eval
-                    index = label.index
-                    if eval_type != 'tp':
-                        new_label = 'predict:' + predict_infos[index]['labels'][index]
-                        if 'rot_boxes' in predict_infos[idx].keys():
-                            rot_box = predict_infos[index]['rot_boxes'][index]
-                            info.append({'label': new_label, 'rot_box': rot_box})
-                        else:
-                            polygon = predict_infos[index]['polygons'][index]
-                            info.append({'label': new_label, 'polygon': polygon})
-            else:
-                raise ValueError('dataset type not support!')
-            new_infos.append(info)
-        new_dataset = self.dataset.__class__(new_imgs, new_infos)
-        new_dataset.to_dltp(dltp_path)
-
-    def export_selected_to_dltp(self, dltp_path):
-        if self.session.view is None:
-            raise ValueError("No data is selected, please select data in fiftyone first")
-        ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
-        predict_infos = self.dataset.infos.get_predict_infos()
-        new_imgs = []
-        new_infos = []
-        for sample in self.session.view:
-            idx = sample.index
-            info = deepcopy(ground_truth_infos[idx])
-            new_imgs.append(sample.filepath)
-            missing_idx = []
-            predict_idx = []
-            if sample.ground_truth.__class__.__name__ == 'Detections':
-                for label in sample.ground_truth.detections:
-                    missing_idx.append(label.index)
-                for label in sample.predictions.detections:
-                    predict_idx.append(label.index)
-            elif sample.ground_truth.__class__.__name__ == 'Polylines':
-                for label in sample.ground_truth.polylines:
-                    missing_idx.append(label.index)
-                for label in sample.predictions.polylines:
-                    predict_idx.append(label.index)
-
-            for idx2 in missing_idx:
-                info['labels'][idx2] = 'missing:' + info['labels'][idx2]
-            for idx2 in predict_idx:
-                if 'boxes' in predict_infos[idx].keys():
-                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
-                    new_box = predict_infos[idx]['boxes'][idx2]
-                    info.append({'label': new_label, 'box': new_box})
-                elif 'rot_boxes' in predict_infos[idx].keys():
-                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
-                    new_box = predict_infos[idx]['rot_boxes'][idx2]
-                    info.append({'label': new_label, 'rot_box': new_box})
-                elif 'polygons' in predict_infos[idx].keys():
-                    new_label = 'predict:' + predict_infos[idx]['labels'][idx2]
-                    new_box = predict_infos[idx]['polygons'][idx2]
-                    info.append({'label': new_label, 'polygon': new_box})
-                else:
-                    raise ValueError('The prediction information format is not support')
-            new_infos.append(info)
+            if if_append:
+                new_imgs.append(sample.filepath)
+                new_infos.append(info)
         new_dataset = self.dataset.__class__(new_imgs, new_infos)
         new_dataset.to_dltp(dltp_path)
 
@@ -402,6 +333,6 @@ class SemanticSegmEval(BaseEval):
         show_confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
-        results = self._eval(fields=fields, confidence=None, iou=iou)
+        results = self._eval(fields=fields, confidence=None, iou=iou, refresh=True)
         plot = results.plot_confusion_matrix()
         plot.show()
