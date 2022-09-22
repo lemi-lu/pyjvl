@@ -464,7 +464,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
     InstanceSegm Label info for single image
 
     info['labels']:    ['apple',                'pear',                  ...]
-    info['polygons']:  [[(x1,y1),(x2,y2), ...], [(x1,y1), (x2,y2), ...], ...]
+    info['polygons']:  [np.ndarray([(x1,y1),(x2,y2), ...]), np.ndarray([(x1,y1), (x2,y2), ...]), ...]
                     x,y: is pixel coordinates
 
     info['scores'] = [None, 0.8, 0.7, ...]         predict scores
@@ -493,7 +493,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             label = Polyline.label
             polygon = Polyline.points[0]
             polygon = scale_to_real(polygon, info.image_size)
-            info.append({'label': label, 'polygon': polygon})
+            info.append({'label': label, 'polygon': np.ndarray(polygon, dtype=np.float64)})
         return info
 
     def to_sample(self, img_path, dataset_info=None):
@@ -575,7 +575,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
     SemanticSegm Label info for single image
 
     info['labels']:  ['apple',          'pear',           ...]
-    info['regions']: [[[xs,xe,y], ...], [[xs,xe,y], ...], ...]
+    info['regions']: [np.ndarray([[xs,xe,y], ...]), np.ndarray([[xs,xe,y], ...]), ...]
                     xs,xe,y: is pixel coordinates of x-start/x-end/y
             eg:
 

@@ -82,13 +82,13 @@ def obj_from_region_blob(blob):
             if instance_type == b'POLY':
                 num, blob = _read_nums(blob, np.uint64)
                 xy_arr, blob = _read_nums(blob, np.float64, num * 2)
-                xy_arr = xy_arr.reshape(-1 ,2).tolist()
+                xy_arr = xy_arr.reshape(-1 ,2)
                 return {'poly': xy_arr}
         # semantic segmentation
         elif seg_type == b'MASK':
             num, blob = _read_nums(blob, np.uint64)
             rle_arr, blob = _read_nums(blob, np.uint64, num * 3)
-            rle_arr = rle_arr.reshape(-1, 3).tolist()
+            rle_arr = rle_arr.reshape(-1, 3)
             return {'mask': rle_arr}
         elif seg_type == b'POLY':
             num, blob = _read_nums(blob, np.uint64)

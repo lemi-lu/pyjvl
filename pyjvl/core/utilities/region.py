@@ -43,13 +43,13 @@ def _cnt_to_polygon(cnt):
             max_area = area
             max_poly = poly_inter_shapely
 
-    return list(max_poly.exterior.coords)[::-1][:-1]
+    return np.array(list(max_poly.exterior.coords)[::-1][:-1], dtype=np.float64).reshape(-1, 2)
 
 
 def polygon_to_mask(poly):
     '''
     in:
-        poly (list): [[x1,y1], [x2,y2], ... ]
+        poly (np.ndarray): (N x 2), eg: [[x1,y1], [x2,y2], ... ]
     out:
         mask (np.ndarray): H x W
     '''
@@ -67,7 +67,7 @@ def mask_to_polygon(mask):
     in:
         mask (np.ndarray): H x W
     out:
-        poly (list): [[x1,y1], [x2,y2], ... ]
+        poly (np.ndarray): (N x 2), eg: [[x1,y1], [x2,y2], ... ]
     '''
     mask = mask.astype(np.uint8)
     ret = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
@@ -107,7 +107,7 @@ def mask_to_rle(mask):
     in:
         mask (np.ndarray): H x W
     out:
-        rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+        rle (np.ndarray, np.uint64): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
     '''
     row_sum = mask.sum(axis=1)
     rle = []
@@ -121,17 +121,17 @@ def mask_to_rle(mask):
             for xs, length, value in zip(starts, lengths, values):
                 if value != 0:
                     rle.append([xs, xs + length - 1, row])
-    return rle
+    return np.array(rle, dtype=np.uint64).reshape(-1, 3)
 
 
 def rle_to_mask(rle, img_shape=None):
     ''' convert single run-length-encoding region to mask.
     in:
-        rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+        rle (np.ndarray): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
     out:
         mask (np.ndarray): H x W
     '''
-    rle = np.array(rle, dtype=np.uint32).reshape(-1, 3)
+    rle = np.array(rle, dtype=np.uint64).reshape(-1, 3)
     if img_shape is None:
         width = int(max(rle[:, 1])) + 1
         height = int(max(rle[:, 2])) + 1
@@ -139,6 +139,7 @@ def rle_to_mask(rle, img_shape=None):
         width = img_shape[1]
         height = img_shape[0]
     mask = np.zeros((height, width), dtype=np.uint8)
+    rle = rle.tolist()
     for xs, xe, y in rle:
         mask[y, xs:xe + 1] = 1
     return mask
@@ -147,7 +148,7 @@ def rle_to_mask(rle, img_shape=None):
 def polygon_to_bbox(poly):
     ''' get polygon bounding box.
     in:
-        poly (list): [[x1,y1], [x2,y2], .... ]
+        poly (np.ndarray): (N x 2), eg: [[x1,y1], [x2,y2], ... ]
     out:
         bbox (list): [l, t, r, b]
     '''
