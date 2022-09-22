@@ -220,29 +220,28 @@ class UNet(SegmentationModel):
         def pixelcount(regionmask):
             return np.sum(regionmask)
 
-        if len(classes) > 1:
-            prob_mask = F.softmax(output, dim=1).float()
-        else:
-            prob_mask = output.sigmoid()
-
         all_regions = []
         all_scores = []
         all_labels = []
-        # h, w = input_sizes
-        print(input_sizes)
-        # The result of each image prediction is converted to mask image
-        for pred_i, input_size, img_size in zip(prob_mask, input_sizes, img_sizes):
-            if len(classes) == 1:
-                pred_mask = (pred_i > mask_threshold).float()
-            else:
-                pred_mask1 = F.one_hot(pred_i.argmax(dim=0), len(classes)).permute(2, 0, 1).numpy()
-                print(pred_mask1)
-                print(pred_mask1.shape)
-                pred_mask = pred_i.argmax(dim=0).numpy()
-                print(pred_mask)
-                print(pred_mask.shape)
-                print('======================')
+        prob_mask = F.softmax(output, dim=1).float()
 
+        # The result of each image prediction is converted to mask image
+        for pred_score, input_size, img_size in zip(prob_mask, input_sizes, img_sizes):
+            pred_mask = F.one_hot(pred_score.argmax(dim=0), len(classes)).permute(2, 0, 1).numpy()
+            # Converts the score and mask to the specified format
+            tmp_h, tmp_w = input_size
+            tmp_masks = torch.zeros((tmp_h, tmp_w), dtype=torch.float32)
+            tmp_scores = torch.zeros((tmp_h, tmp_w), dtype=torch.float32)
+            print(pred_mask.shape)
+            for idx, pre_mask in enumerate(pred_mask):
+                print(idx)
+                s_index = np.argwhere(pre_mask == 1)
+                print(s_index)
+                for idx_x, idx_y in s_index:
+                    tmp_masks[idx_x][idx_y] = idx
+                    tmp_scores[idx_x][idx_y] = prob_mask[idx][idx_x][idx_y]
+            pred_score = tmp_scores
+            pred_mask = tmp_masks
             if mask_tfm:
                 pred_mask = mask_tfm(pred_mask, input_size, img_size)
 
@@ -264,14 +263,10 @@ class UNet(SegmentationModel):
             info = SemanticSegmLabelInfo().from_mask(mask, fake_labelset)
             # add score
             scores = []
-            pred_scores = np.squeeze(pred_i)
-            print(pred_scores.shape)
-            print(pred_scores)
-            print(mask.shape)
-            print(mask)
+            pred_score = np.squeeze(pred_score)
             for idx in range(1, region_num+1):
                 index_list = np.squeeze(np.argwhere(mask == idx))
-                tmp_scores = [pred_scores[1:, single_index[0], single_index[1]] for single_index in index_list]
+                tmp_scores = [pred_score[1:, single_index[0], single_index[1]] for single_index in index_list]
                 scores.append(np.mean(tmp_scores))
 
             all_regions.append(info['regions'])
