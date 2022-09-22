@@ -11,7 +11,9 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'ObjDetectionLabelInfo', 'ObjDetectionLabelInfoList',
            'ObjDetectionOrientedLabelInfo', 'ObjDetectionOrientedLabelInfoList',
            'InstanceSegmLabelInfo', 'InstanceSegmLabelInfoList',
-           'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList', 'BaseLabelInfo', 'BaseLabelInfoList']
+           'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList',
+           'BaseLabelInfo', 'BaseLabelInfoList',
+           'AnomalyLabelInfo', 'AnomalyLabelInfoList']
 
 PluralToSingularTable = {
     'labels': 'label',
@@ -142,6 +144,9 @@ class BaseLabelInfo(dict):
     def get_propertys(self):
         return None
 
+    def to_anomaly(self):
+        raise NotImplementedError
+
 
 class ClassificationLabelInfo(BaseLabelInfo):
     '''
@@ -213,6 +218,24 @@ class ClassificationLabelInfo(BaseLabelInfo):
                 confidence=scores[target],
             ) for target in range(len(labelset))], logits=np.log(np.array(scores) + 1e-8))
         return sample
+
+    def to_anomaly(self):
+        ''' convert to AnomalyLabelInfo
+        '''
+        labels = []
+        for label in self['labels']:
+            if label.lower() not in ['ok', 'good']:
+                labels = ['bad']
+                break
+
+        regions = []
+        if labels:
+            h, w = self.image_size[:2]
+            regions = [box_to_rle(0, 0, w, h)]
+        info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
+        info.split_type = self.split_type
+        info.image_size = self.image_size
+        return info
 
 
 class ObjDetectionLabelInfo(BaseLabelInfo):
@@ -344,6 +367,20 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             propertys_dict['ratio'].append(xywh_box[2] / xywh_box[3])
         return propertys_dict
 
+    def to_anomaly(self):
+        ''' convert to AnomalyLabelInfo
+        '''
+        labels = []
+        regions = []
+        for label, box in zip(self['labels'], self['boxes']):
+            labels.append('bad')
+            regions.append(box_to_rle(box))
+
+        info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
+        info.split_type = self.split_type
+        info.image_size = self.image_size
+        return info
+
 
 class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     '''
@@ -468,6 +505,11 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             propertys_dict['degree'].append(box[4])
         return propertys_dict
 
+    def to_anomaly(self):
+        ''' convert to AnomalyLabelInfo
+        '''
+        raise NotImplementedError
+
 
 class InstanceSegmLabelInfo(BaseLabelInfo):
     '''
@@ -582,6 +624,20 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             propertys_dict['area'].append(area)
         return propertys_dict
 
+    def to_anomaly(self):
+        ''' convert to AnomalyLabelInfo
+        '''
+        labels = []
+        regions = []
+        for label, polygon in zip(self['labels'], self['polygons']):
+            labels.append('bad')
+            regions.append(mask_to_rle(polygon_to_mask(polygon)))
+
+        info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
+        info.split_type = self.split_type
+        info.image_size = self.image_size
+        return info
+
 
 class SemanticSegmLabelInfo(BaseLabelInfo):
     '''
@@ -656,11 +712,13 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         if mask_size is None:
             mask_size = (self.image_size[0], self.image_size[1])
         mask = np.zeros(mask_size, dtype=np.uint16)
-        for label, region in zip(self['labels'], self['regions']):
+        for label, region, score in zip(self['labels'], self['regions'], self['scores']):
             temp_mask = rle_to_mask(region, mask_size)
             reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
             index = reverse_mask_targets[label]
-            mask[temp_mask != 0] = index
+            if score is not None:
+                index = index << 8
+            mask[temp_mask != 0] |= index
         return mask
 
     def from_mask(self, mask, labelset):
@@ -672,15 +730,37 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         regions = []
         scores = []
         info = deepcopy(self)
-        for i in range(1, len(labelset)):
-            if i in mask:
-                label = labelset[i]
+        label_idxs = list(range(1, len(labelset)))
+        label_idxs += [i << 8 for i in label_idxs]
+
+        pred_scores_map = dict()
+        for l in labelset:
+            _scores = [_s for _l, _s in zip(self['labels'], self['scores'])
+                        if l == l and _s != None]
+            if _scores:
+                pred_scores_map[l] = max(_scores)
+            else:
+                pred_scores_map[l] = None
+
+        pred_mask = mask >> 8
+        mask = mask & 0xff
+        for i in label_idxs:
+            is_predict = i >= 0x100
+            if is_predict:
+                i = i >> 8
+                if i not in pred_mask:
+                    continue
+                temp_mask = pred_mask.copy()
+            else:
+                if i not in mask:
+                    continue
                 temp_mask = mask.copy()
-                temp_mask[temp_mask != i] = 0
-                region = mask_to_rle(temp_mask)
-                labels.append(label)
-                regions.append(region)
-                scores.append(None)
+            label = labelset[i]
+            temp_mask[temp_mask != i] = 0
+            region = mask_to_rle(temp_mask)
+            labels.append(label)
+            regions.append(region)
+            scores.append(pred_scores_map[label] if is_predict else None)
         info['labels'] = labels
         info['regions'] = regions
         info['scores'] = scores
@@ -726,9 +806,29 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             propertys_dict['area'].append(area)
         return propertys_dict
 
+    def to_anomaly(self):
+        ''' convert to AnomalyLabelInfo
+        '''
+        labels = []
+        regions = []
+        for label, region in zip(self['labels'], self['regions']):
+            labels.append('bad')
+            regions.append(region)
+
+        info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
+        info.split_type = self.split_type
+        info.image_size = self.image_size
+        return info
+
+
+class AnomalyLabelInfo(SemanticSegmLabelInfo):
+    '''
+    Anomaly Label info for single image
+    '''
+    pass
+
 
 class BaseLabelInfoList(list):
-
     def merge(self, other):
         assert len(self) == len(other)
         assert self.__class__.__name__ == other.__class__.__name__
@@ -949,6 +1049,18 @@ class BaseLabelInfoList(list):
                 pd_data[columns] = extra_dataframe[columns]
         return pd_data
 
+    def nms(self, iou_threshold=0.5):
+        return self.__class__([info.nms(iou_threshold) for info in self])
+
+    def crop(self, box_size):
+        return self.__class__([info.crop(box_size) for info in self])
+
+    def offset(self, xy):
+        return self.__class__([info.offset(xy) for info in self])
+
+    def scale(self, ratio):
+        return self.__class__([info.scale(ratio) for info in self])
+
 
 class ClassificationLabelInfoList(BaseLabelInfoList):
     ''' Classification infos for ClassificationDataset
@@ -979,18 +1091,6 @@ class ObjDetectionLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([ObjDetectionLabelInfo(info) for info in info_list])
 
-    def nms(self, iou_threshold=0.5):
-        return ObjDetectionLabelInfoList([info.nms(iou_threshold) for info in self])
-
-    def crop(self, box_size):
-        return ObjDetectionLabelInfoList([info.crop(box_size) for info in self])
-
-    def offset(self, xy):
-        return ObjDetectionLabelInfoList([info.offset(xy) for info in self])
-
-    def scale(self, ratio):
-        return ObjDetectionLabelInfoList([info.scale(ratio) for info in self])
-
 
 class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
     ''' ObjDetectionOriented infos for ObjDetectionOrientedDataset
@@ -999,18 +1099,6 @@ class ObjDetectionOrientedLabelInfoList(BaseLabelInfoList):
     def __init__(self, info_list):
         super().__init__([ObjDetectionOrientedLabelInfo(info) for info in info_list])
 
-    def nms(self, iou_threshold=0.5):
-        return ObjDetectionOrientedLabelInfoList([info.nms(iou_threshold) for info in self])
-
-    def crop(self, box_size):
-        return ObjDetectionOrientedLabelInfoList([info.crop(box_size) for info in self])
-
-    def offset(self, xy):
-        return ObjDetectionOrientedLabelInfoList([info.offset(xy) for info in self])
-
-    def scale(self, ratio):
-        return ObjDetectionOrientedLabelInfoList([info.scale(ratio) for info in self])
-
 
 class InstanceSegmLabelInfoList(BaseLabelInfoList):
     ''' InstanceSegm infos for InstanceSegmDataset
@@ -1018,18 +1106,6 @@ class InstanceSegmLabelInfoList(BaseLabelInfoList):
 
     def __init__(self, info_list):
         super().__init__([InstanceSegmLabelInfo(info) for info in info_list])
-
-    def nms(self, iou_threshold=0.5):
-        return InstanceSegmLabelInfoList([info.nms(iou_threshold) for info in self])
-
-    def crop(self, box_size):
-        return InstanceSegmLabelInfoList([info.crop(box_size) for info in self])
-
-    def offset(self, xy):
-        return InstanceSegmLabelInfoList([info.offset(xy) for info in self])
-
-    def scale(self, ratio):
-        return InstanceSegmLabelInfoList([info.scale(ratio) for info in self])
 
 
 class SemanticSegmLabelInfoList(BaseLabelInfoList):
@@ -1045,14 +1121,9 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
             labels += info['labels']
         return labels
 
-    def nms(self, iou_threshold=0.5):
-        return SemanticSegmLabelInfoList([info.nms(iou_threshold) for info in self])
 
-    def crop(self, box_size):
-        return SemanticSegmLabelInfoList([info.crop(box_size) for info in self])
-
-    def offset(self, xy):
-        return SemanticSegmLabelInfoList([info.offset(xy) for info in self])
-
-    def scale(self, ratio):
-        return SemanticSegmLabelInfoList([info.scale(ratio) for info in self])
+class AnomalyLabelInfoList(SemanticSegmLabelInfoList):
+    ''' Anomaly infos for AnomalyDataset
+    '''
+    def __init__(self, info_list):
+        super(SemanticSegmLabelInfoList, self).__init__([AnomalyLabelInfo(info) for info in info_list])

@@ -10,7 +10,7 @@ from ..integrations import *
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
-           'SemanticSegmDataset']
+           'SemanticSegmDataset', 'AnomalyDataset']
 
 
 class BaseDataset:
@@ -854,3 +854,66 @@ class SemanticSegmDataset(BaseDataset):
 
     def eval(self):
         return SemanticSegmEval(self)
+
+
+class AnomalyDataset(SemanticSegmDataset):
+    '''
+    Anomaly Dataset management class
+
+    eg:
+        data = AnomalyDataset.from_dltp('/path/of/semanticsegm_dataset.dltp')
+        dm = data.to_data_module()
+    '''
+    info_class = AnomalyLabelInfo
+
+    def __init__(self, imgs, infos=None, color_mode=None):
+        super(SemanticSegmDataset, self).__init__(imgs, infos, color_mode)
+        self.infos = AnomalyLabelInfoList(self.infos)
+        self.update_infos_image_size()
+
+    @classmethod
+    def from_dltp(cls, path):
+        ''' import anomaly dataset from Mvtec deep learning tool project
+        path (str): path of dltp
+
+        supported dltp project type:
+            - CLASSIFICATION:
+                - labels:
+                    - 'ok', 'good' -> backgroud
+                    - others       -> 'bad'
+                - regions: full image
+            - OBJECT_DETECTION:
+                - labels: all to 'bad'
+                - regions: box to region
+            - OBJECT_DETECTION_RECT2:
+                - labels: all to 'bad'
+                - regions: rot_box to region
+            - SEMANTIC_SEGMENTATION:
+                - labels: all to 'bad'
+                - regions: not change
+            - INSTANCE_SEGMENTATION_RECT1:
+                - labels: all to 'bad'
+                - regions: polygon to region
+        '''
+        from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
+        db_data = SqliteDltpParsing(path).obj_from_dltp()
+        method = db_data['project']['method'][0]
+        imgs, infos = SqliteDltpParsing(path).to_dataset()
+        for i, img in enumerate(imgs):
+            infos[i].image_size = get_img_shape(img)
+            infos[i] = infos[i].to_anomaly()
+        return cls(imgs, infos)
+
+    @classmethod
+    def from_dltps(cls, path_list):
+        ''' import anomaly dataset from multi Mvtec deep learning tool project
+        path_list (tuple or list): list of dltp_path
+        '''
+        data = None
+        for path in dltp_path:
+            _data = cls.from_dltp(path)
+            if data is None:
+                data = _data
+            else:
+                data = data + _data
+        return data

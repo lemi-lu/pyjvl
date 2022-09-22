@@ -5,7 +5,9 @@ Copyright (C) 2022 JABIL
 import numpy as np
 import cv2
 
-__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou']
+__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons',
+           'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou',
+           'box_to_rle', 'rle_scale']
 
 
 def _cnt_to_polygon(cnt):
@@ -158,6 +160,80 @@ def polygon_to_bbox(poly):
     l, r, t, b = min(x), max(x), min(y), max(y)
     return [l, t, r, b]
 
+
 def calc_polygon_iou(poly1, poly2):
     # TODO
     return 1
+
+
+def box_to_rle(box):
+    ''' convert box to rle
+    in:
+        box (tuple of int): l, t, r, b
+    out:
+        rle (np.ndarray, np.uint64): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    '''
+    rle = []
+    l, t, r, b = box
+    for y in range(t, b+1):
+        rle.append([l, r+1, y])
+    return np.array(rle, dtype=np.uint64).reshape(-1, 3)
+
+
+def rle_to_box(rle):
+    ''' convert rle to box
+    in:
+        rle (np.ndarray, np.uint64): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    out:
+        box (tuple of int): l, t, r, b
+    '''
+    rle = np.array(rle, dtype=np.uint64).reshape(-1, 3)
+    l = rle[:,0].min()
+    t = rle[:,2].min()
+    r = rle[:,1].max()
+    b = rle[:,2].max()
+    return (l, t, r, b)
+
+
+def rle_to_crop_mask(rle):
+    ''' convert single run-length-encoding region to cropped mask.
+    in:
+        rle (np.ndarray): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    out:
+        mask (np.ndarray): H x W
+        left_top (tuple): (left, top)
+    '''
+    l,t,r,b = rle_to_box(rle)
+    mask = np.zeros((int(b-t+1), int(r-l+1)), dtype=np.uint8)
+    rle = rle.tolist()
+    for xs, xe, y in rle:
+        mask[int(y-t), int((xs-l)):int((xe-l) + 1)] = 1
+    return mask, (l, t)
+
+
+def crop_mask_to_rle(mask, left_top):
+    ''' convert cropped mask to single run-length-encoding region.
+    in:
+        mask (np.ndarray): H x W
+        left_top (tuple): (left, top)
+    out:
+        rle (np.ndarray, np.uint64): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+    '''
+    rle = mask_to_rle(mask)
+    rle[:,:2] += left_top[0]
+    rle[:,2] += left_top[1]
+    return rle
+
+
+def rle_scale(rle, h_scale_ratio, w_scale_ratio):
+    ''' scale rle
+    '''
+    mask, left_top = rle_to_crop_mask(rle)
+    h, w = mask.shape
+    mask = cv2.resize(mask, (int(w * w_scale_ratio), int(h * h_scale_ratio)),
+                      interpolation=cv2.INTER_CUBIC)
+    left, top = left_top
+    left = int(left * w_scale_ratio)
+    top = int(top * h_scale_ratio)
+    rle = crop_mask_to_rle(mask, (left, top))
+    return rle
