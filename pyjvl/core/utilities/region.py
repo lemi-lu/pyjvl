@@ -5,7 +5,7 @@ Copyright (C) 2022 JABIL
 import numpy as np
 import cv2
 
-__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox']
+__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox']
 
 
 def _cnt_to_polygon(cnt):
@@ -80,8 +80,30 @@ def mask_to_polygon(mask):
     return poly
 
 
-def mask_to_rle(mask):
+def mask_to_polygons(mask, area_threshold=25):
+    ''' according to the connectivity of Mask region, return list of polygon for each sub mask.
+    In:
+        mask (np.ndarray): H x W
+
+    Out:
+        polygons (list of poly): [[[x1,y1],[x2,y2],...], [[x1,y1],[x2,y2],...], ...]
     '''
+    mask = mask.astype(np.uint8)
+    ret = cv2.findContours(mask, cv2.RETR_TREE,cv2.CHAIN_APPROX_SIMPLE)
+    contours = ret[0] if len(ret) != 3 else ret[1]
+    if not contours:
+        return None
+    areas = np.array([cv2.contourArea(cnt) for cnt in contours])
+    polygons = []
+    for cnt in contours:
+        if cv2.contourArea(cnt) > area_threshold:
+            poly = _cnt_to_polygon(cnt)
+            polygons.append(poly)
+    return polygons
+
+
+def mask_to_rle(mask):
+    ''' convert mask to single run-length-encoding region.
     in:
         mask (np.ndarray): H x W
     out:
@@ -103,7 +125,7 @@ def mask_to_rle(mask):
 
 
 def rle_to_mask(rle, img_shape=None):
-    '''
+    ''' convert single run-length-encoding region to mask.
     in:
         rle (list): [[xs1, xe1, y1], [xs2, xe2, y2], ....]
     out:
@@ -123,7 +145,7 @@ def rle_to_mask(rle, img_shape=None):
 
 
 def polygon_to_bbox(poly):
-    '''
+    ''' get polygon bounding box.
     in:
         poly (list): [[x1,y1], [x2,y2], .... ]
     out:

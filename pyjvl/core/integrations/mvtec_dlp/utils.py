@@ -1160,6 +1160,8 @@ class SqliteDltpGenerator:
             for label in info['labels']:
                 if label not in all_labelclasses_name:
                     all_labelclasses_name.append(label)
+        all_labelclasses_name = sorted(all_labelclasses_name)
+
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name
             final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
@@ -1292,6 +1294,7 @@ class SqliteDltpGenerator:
             for label in info['labels']:
                 if label not in all_labelclasses_name:
                     all_labelclasses_name.append(label)
+        all_labelclasses_name = sorted(all_labelclasses_name)
 
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name
@@ -1450,6 +1453,7 @@ class SqliteDltpGenerator:
             for label in info['labels']:
                 if label not in all_labelclasses_name:
                     all_labelclasses_name.append(label)
+        all_labelclasses_name = sorted(all_labelclasses_name)
 
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name

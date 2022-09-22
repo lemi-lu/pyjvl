@@ -49,6 +49,7 @@ def get_img_shape(img_path):
     try:
         img = Image.open(img_path)
     except FileNotFoundError:
+        print(f'FileNotFound: {img_path}')
         return (0, 0)
 
     if img.mode == 'L':

@@ -3,7 +3,6 @@ Copyright (C) 2022 JABIL
 
 '''
 from copy import deepcopy
-from torchvision.transforms.functional import to_tensor
 from ..utilities import *
 from .label_info import *
 from ..evaluation import *
@@ -235,6 +234,11 @@ class BaseDataset:
             data.infos.clear()
         return data
 
+    def clean_predict_infos(self):
+        ''' clean predict infos from dataset infos
+        '''
+        self.infos = self.infos.get_ground_truth_infos()
+
     def sorted(self, func=None, reverse=False):
         ''' Return a new dataset containing all items from the iterable in ascending order.
             A custom function can be supplied to customize the sort order, and the
@@ -442,6 +446,7 @@ class BaseDataset:
     def _to_tensor(self, item):
         ''' convert numpy format to torch.Tensor format
         '''
+        from torchvision.transforms.functional import to_tensor
         item['img'] = to_tensor(item['img'].copy())
         c, h, w = item['img'].shape
         item['info'] = item['info'].to_tensor(w, h)
@@ -489,9 +494,9 @@ class BaseDataset:
                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
-        for index, (img_path, info) in enumerate(zip(self.imgs, self.infos)):
-            sample = info.to_sample(img_path, self.dataset_info())
-            sample['index'] = index
+        dataset_info = self.dataset_info()
+        for img_path, info in zip(self.imgs, self.infos):
+            sample = info.to_sample(img_path, dataset_info)
             samples.append(sample)
 
         dataset.add_samples(samples)
@@ -518,9 +523,21 @@ class BaseDataset:
     def show_dist(self):
         self.infos.show_dist()
 
-    def vis(self, **kwargs):
+    def vis(self, idxs=None, ncols=5, nrows=1, size=320, sync_axes=False,
+            selected_transform='With Transform'):
+        '''
+        idxs (list of index): [1, 2, 5, ..]
+        ncols (int): number of image cols
+        nrows (int): number of image rows
+        size (int): default image widget size
+        sync_axes (bool): sync all image widget x/y axes
+        selected_transform (str): one of ['With Transform',
+                                          'Without Transform',
+                                          'Debug Transform']
+        '''
         from .vis import DatasetVis
-        return DatasetVis(self, **kwargs)
+        return DatasetVis(self, idxs=idxs, ncols=ncols, nrows=nrows,
+                size=size, sync_axes=sync_axes, selected_transform=selected_transform)
 
 
 class ClassificationDataset(BaseDataset):

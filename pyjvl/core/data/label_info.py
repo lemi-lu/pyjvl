@@ -6,7 +6,6 @@ import random
 import math
 from copy import deepcopy
 import numpy as np
-import torch
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -247,6 +246,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         return self['boxes']
 
     def to_tensor(self, img_w, img_h):
+        import torch
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['boxes'] = torch.as_tensor(info_t['boxes'], dtype=torch.float32)
@@ -440,6 +440,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         return self['rot_boxes']
 
     def to_tensor(self, img_w, img_h):
+        import torch
         info_t = deepcopy(self)
         if len(info_t['labels']) > 0:
             info_t['rot_boxes'] = torch.as_tensor(info_t['rot_boxes'], dtype=torch.float32)
@@ -739,9 +740,9 @@ class BaseLabelInfoList(list):
     def labels(self):
         labels = []
         for info in self:
-            ground_truth_info = info.get_ground_truth_info()
-            if ground_truth_info['labels']:
-                labels += info['labels']
+            gt_labels = info['labels']
+            if gt_labels:
+                labels += gt_labels
             else:
                 labels += ['background']
         return labels
@@ -1040,9 +1041,7 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def labels(self):
         labels = ['background']
         for info in self:
-            ground_truth_info = info.get_ground_truth_info()
-            if ground_truth_info['labels']:
-                labels += ground_truth_info['labels']
+            labels += info['labels']
         return labels
 
     def nms(self, iou_threshold=0.5):
