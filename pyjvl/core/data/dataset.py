@@ -233,6 +233,11 @@ class BaseDataset:
             data.infos.clear()
         return data
 
+    def clean_predict_infos(self):
+        ''' clean predict infos from dataset infos
+        '''
+        self.infos = self.infos.get_ground_truth_infos()
+
     def sorted(self, func=None, reverse=False):
         ''' Return a new dataset containing all items from the iterable in ascending order.
             A custom function can be supplied to customize the sort order, and the
