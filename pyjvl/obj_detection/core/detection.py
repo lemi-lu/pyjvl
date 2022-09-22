@@ -82,6 +82,7 @@ class Detection(GeneralModel):
                         box_detections_per_img=None,
                         **kwargs) -> ObjDetectionDataset:
 
+        dataset.clean_predict_infos()
         # Create a dataset which all data belong to validation.
         tmp_dataset = deepcopy(dataset)
         for info in tmp_dataset.infos:

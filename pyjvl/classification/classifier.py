@@ -222,6 +222,7 @@ class Classifier(GeneralModel):
                         num_workers=4,
                         topk=-1,
                         **kwargs):
+        dataset.clean_predict_infos()
         tmp_dataset = deepcopy(dataset)
         for info in tmp_dataset.infos:
             info.split_type = "val"
