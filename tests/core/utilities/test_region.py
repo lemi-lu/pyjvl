@@ -22,21 +22,21 @@ def test_mask_to_rle():
     mask = np.zeros((10, 20), dtype=np.uint8)
     rle = mask_to_rle(mask)
 
-    assert rle == []
+    assert len(rle) == 0
 
     mask[0, 0] = 255
     rle = mask_to_rle(mask)
-    assert rle == [[0, 0, 0]]
+    assert (rle == np.array([[0, 0, 0]])).all()
 
     mask[:] = 0
     mask[0, -1] = 255
     rle = mask_to_rle(mask)
-    assert rle == [[19, 19, 0]]
+    assert (rle == np.array([[19, 19, 0]])).all()
 
     mask[:] = 0
     mask[-1, -1] = 255
     rle = mask_to_rle(mask)
-    assert rle == [[19, 19, 9]]
+    assert (rle == [[19, 19, 9]]).all()
 
 
 def test_rle_to_mask():

@@ -49,8 +49,8 @@ def show_fiftyone_dataset(fiftyone_dataset, in_jupyter=False):
     global session
     global session_info
     session = get_session()
-    session.view = None
     session.dataset = fiftyone_dataset
+    session.view = None
     if in_jupyter:
         session.show()
     else:
@@ -138,9 +138,15 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
                 color_dict[label] = color_list[index]
         for index, label in enumerate(label_set):
             if label[:2] == 'p_' and split_label:
-                color_dict[label] = color_dict[label[2:]]
+                if label[2:] in color_dict:
+                    color_dict[label] = color_dict[label[2:]]
+                else:
+                    color_dict[label] = color_list[index]
             elif label[:2] == 'p_' and not split_label:
-                color_dict[label] = complementary_color(color_dict[label[2:]])
+                if label[2:] in color_dict:
+                    color_dict[label] = complementary_color(color_dict[label[2:]])
+                else:
+                    color_dict[label] = color_list[index]
         return pd_data['label'].map(color_dict)
 
     def get_trace(pd_data, x, y, s):

@@ -116,20 +116,36 @@ class BaseDataset:
             info.split_type = func(self._get_base_item(i))
 
     def update(self, other, refresh=False):
+        diff_self = set(self.imgs) - set(other.imgs)
+        new_imgs = []
+        new_infos = []
+        for img, info in zip(self.imgs, self.infos):
+            if img in diff_self:
+                new_imgs.append(img)
+                new_infos.append(info)
         for img, info in zip(other.imgs, other.infos):
-            if img in self.imgs:
-                self.infos[self.imgs.index(img)] = info
-            else:
-                self.imgs.append(img)
-                self.infos.append(info)
+            if img not in diff_self:
+                new_imgs.append(img)
+                new_infos.append(info)
+        self.imgs = new_imgs
+        self.infos = self.infos.__class__(new_infos)
         if get_session_info() != '' and refresh:
             session = get_session()
             session.view = None
             session.dataset = self.to_fiftyone()
 
+    def update_split_from_fiftyone(self):
+        session = get_session()
+        for sample in session.dataset:
+            for tag in sample.tags:
+                if tag in ['train', 'test', 'val']:
+                    self.infos[sample.index].split_type = tag
+                    break
+
     def __add__(self, other):
         new_dataset = deepcopy(self)
-        new_dataset.update(other)
+        new_dataset.imgs = new_dataset.imgs + other.imgs
+        new_dataset.infos = new_dataset.infos + other.infos
         return new_dataset
 
     def __len__(self):
@@ -300,8 +316,8 @@ class BaseDataset:
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
 
         def remove_miss(item):
-            if item['label'].startswith('miss:'):
-                item['label'] = item['label'][5:]
+            if item['label'].endswith(':miss'):
+                item['label'] = item['label'][:-5]
             return item
 
         NAME_MATCH = {
@@ -319,7 +335,7 @@ class BaseDataset:
             new_dataset = cls(imgs, infos)
         else:
             raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
-        new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].startswith('predict:'))
+        new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].endswith(':over'))
         new_dataset.infos = new_dataset.infos.tfm(remove_miss)
         return new_dataset
 
@@ -495,8 +511,9 @@ class BaseDataset:
                 fo.delete_dataset(dataset_name)
 
         dataset_info = self.dataset_info()
-        for img_path, info in zip(self.imgs, self.infos):
+        for index, (img_path, info) in enumerate(zip(self.imgs, self.infos)):
             sample = info.to_sample(img_path, dataset_info)
+            sample['index'] = index
             samples.append(sample)
 
         dataset.add_samples(samples)
@@ -537,7 +554,7 @@ class BaseDataset:
         '''
         from .vis import DatasetVis
         return DatasetVis(self, idxs=idxs, ncols=ncols, nrows=nrows,
-                size=size, sync_axes=sync_axes, selected_transform=selected_transform)
+                          size=size, sync_axes=sync_axes, selected_transform=selected_transform)
 
 
 class ClassificationDataset(BaseDataset):

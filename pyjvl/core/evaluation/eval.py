@@ -78,14 +78,12 @@ class BaseEval:
     def _get_eval_result(self, dataset_view, iou=0.5):
         raise NotImplementedError
 
-    def _eval(self, fields='test', confidence=None, iou=0.5, refresh=False):
+    def _eval(self, fields='test', confidence=None, iou=0.5):
         '''
         get eval result
         '''
         fields = self._get_field_list(fields)
         dataset_view = self._get_field_dataset(fields, confidence)
-        if dataset_view:
-            self.session.view = dataset_view
         results = self._get_eval_result(dataset_view, iou)
         return results
 
@@ -101,17 +99,18 @@ class BaseEval:
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
         '''
-        show_confusion_matrix from result
+        show confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
-        results = self._eval(fields, confidence, iou, refresh=True)
+        self.session.view = None
+        results = self._eval(fields, confidence, iou)
         plot = results.plot_confusion_matrix()
         plot.show()
         self.session.plots.attach(plot)
 
     def show_pr_curve(self, fields='test', classes=None, iou=0.5):
         '''
-        show_confusion_matrix from result
+        show pr_curve from result
         '''
         fields = self._get_field_list(fields)
         if classes is None:
@@ -125,14 +124,15 @@ class BaseEval:
     def sort_by(self, key, reverse=True):
         self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
 
-    def export_error_to_dltp(self, dltp_path, on_select=False):
+    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
         if self.session.dataset is None:
             raise ValueError("No dataset!")
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
         predict_infos = self.dataset.infos.get_predict_infos()
-        if on_select:
+        _ = self.get_table_result('all', confidence=confidence, iou=iou)
+        if not on_select:
             iterators = self.session.dataset
         else:
             iterators = self.session.view
@@ -163,13 +163,15 @@ class BaseEval:
                 index = label.index
                 if eval_type != 'tp':
                     if_append = True
-                    info['labels'][index] = 'miss:' + info['labels'][index]
+                    info['labels'][index] = info['labels'][index] + ':miss'
             for label in predict:
+                if not hasattr(label, 'eval'):
+                    continue
                 eval_type = label.eval
                 index = label.index
                 if eval_type != 'tp':
                     if_append = True
-                    new_label = 'predict:' + predict_infos[idx]['labels'][index]
+                    new_label = predict_infos[idx]['labels'][index] + ':over'
                     annotation = predict_infos[idx][infos_key][index]
                     info.append({'label': new_label, info_key: annotation})
             if if_append:
@@ -204,7 +206,7 @@ class SingleClassificationEval(BaseEval):
 
     def show_pr_curve(self, fields='test', classes=None, iou=0.5):
         '''
-        show_confusion_matrix from result
+        show pr_curve from result
         '''
         fields = self._get_field_list(fields)
         if classes is None:
@@ -219,6 +221,27 @@ class SingleClassificationEval(BaseEval):
         print('mAP:', results.mAP())
         plot = results.plot_pr_curves(classes=classes)
         plot.show()
+
+    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+        if self.session.dataset is None:
+            raise ValueError("No dataset!")
+        new_imgs = []
+        new_infos = []
+        _ = self.get_table_result('all', confidence=confidence, iou=iou)
+
+        if on_select:
+            for sample in self.session.view:
+                info = self.dataset.infos[sample.index]
+                new_imgs.append(sample.filepath)
+                new_infos.append(info)
+        else:
+            for sample in self.session.dataset:
+                if sample.eval is not None and not sample.eval:
+                    info = self.dataset.infos[sample.index]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+        new_dataset = self.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
 
 
 class MultiClassificationEval(BaseEval):
@@ -236,6 +259,38 @@ class MultiClassificationEval(BaseEval):
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
         raise KeyError('Multi classification not support confusion_matrix')
+
+    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+        if self.session.dataset is None:
+            raise ValueError("No dataset!")
+        new_imgs = []
+        new_infos = []
+        ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
+        predict_infos = self.dataset.infos.get_predict_infos()
+        if on_select:
+            for sample in self.session.view:
+                info = self.dataset.infos[sample.index]
+                new_imgs.append(sample.filepath)
+                new_infos.append(info)
+        else:
+            for index, (ground_truth_info, predict_info) in enumerate(zip(ground_truth_infos, predict_infos)):
+                preditc_list = []
+                for label, score in zip(predict_info['labels'], predict_info['scores']):
+                    if score >= confidence:
+                        preditc_list.append(label)
+                error = False
+                if len(ground_truth_info) != len(preditc_list):
+                    error = True
+                for i in preditc_list:
+                    if i not in ground_truth_info['labels']:
+                        error = True
+                if error:
+                    info = self.dataset.infos[index]
+                    img = self.dataset.imgs[index]
+                    new_imgs.append(img)
+                    new_infos.append(info)
+        new_dataset = self.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
 
 
 class ObjDetectionEval(BaseEval):
@@ -330,9 +385,33 @@ class SemanticSegmEval(BaseEval):
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
         '''
-        show_confusion_matrix from result
+        show confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
-        results = self._eval(fields=fields, confidence=None, iou=iou, refresh=True)
+        self.session.view = None
+        results = self._eval(fields=fields, confidence=None, iou=iou)
         plot = results.plot_confusion_matrix()
         plot.show()
+
+    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+        if self.session.dataset is None:
+            raise ValueError("No dataset!")
+        new_imgs = []
+        new_infos = []
+        _ = self.get_table_result('all', confidence=confidence, iou=iou)
+
+        if on_select:
+            for sample in self.session.view:
+                info = self.dataset.infos[sample.index]
+                new_imgs.append(sample.filepath)
+                new_infos.append(info)
+        else:
+            for sample in self.session.dataset:
+                if not hasattr(sample, 'iou'):
+                    continue
+                if sample.iou is not None and sample.iou <= iou:
+                    info = self.dataset.infos[sample.index]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+        new_dataset = self.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
