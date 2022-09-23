@@ -3,9 +3,8 @@ Copyright (C) 2022 JABIL
 
 '''
 import random
-import math
 from copy import deepcopy
-import numpy as np
+
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -73,9 +72,6 @@ class BaseLabelInfo(dict):
         for key, val in self.items():
             val[idx] = value[PluralToSingularTable[key]]
 
-    def __len__(self):
-        return len(self['labels'])
-
     def pop(self, idx):
         if not isinstance(idx, int):
             return super().pop(idx)
@@ -100,7 +96,7 @@ class BaseLabelInfo(dict):
     def filter(self, func):
         new = deepcopy(self)
         new.clear()
-        for i in range(len(self)):
+        for i in range(len(self['labels'])):
             item = self[i]
             if func(item):
                 new.append(item)
@@ -108,7 +104,7 @@ class BaseLabelInfo(dict):
 
     def tfm(self, func):
         new = deepcopy(self)
-        for i in range(len(self)):
+        for i in range(len(self['labels'])):
             new[i] = func(new[i])
         return new
 
@@ -729,11 +725,15 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
 
 class BaseLabelInfoList(list):
-    def update(self, other):
+
+    def merge(self, other):
         assert len(self) == len(other)
         assert self.__class__.__name__ == other.__class__.__name__
         for index in range(len(self)):
             self[index] = self[index] + other[index]
+
+    def __add__(self, other):
+        return self.__class__(list(deepcopy(self)) + list(deepcopy(other)))
 
     def labels(self):
         labels = []
@@ -902,7 +902,7 @@ class BaseLabelInfoList(list):
                     max_predict_scores = max(predict_scores)
                 if score is not None and self.is_multi_label():
                     predict_count += 1
-                    base_dict['label'].append('p_' + label)
+                    base_dict['label'].append('P:' + label)
                     base_dict['label_idx'].append(-1 * predict_count)
                     base_dict['if_predict'].append('True')
                     base_dict['score'].append(info['scores'][index2])
@@ -912,7 +912,7 @@ class BaseLabelInfoList(list):
                 elif score is not None and not self.is_multi_label():
                     if score == max_predict_scores:
                         predict_count += 1
-                        base_dict['label'].append('p_' + label)
+                        base_dict['label'].append('P:' + label)
                         base_dict['label_idx'].append(-1 * predict_count)
                         base_dict['if_predict'].append('True')
                         base_dict['score'].append(info['scores'][index2])

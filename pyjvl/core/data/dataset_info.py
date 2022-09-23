@@ -4,6 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 __all__ = ['DatasetInfo']
 
+
 class DatasetInfo:
     """One class which contains `Dataset` attr as fallow:
         - labelset: List[str] label set in dataset.

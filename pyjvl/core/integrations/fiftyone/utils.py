@@ -86,7 +86,7 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
                 ground_truth_selector.append(label)
         for label in predict_labelset_selector.value:
             if label != 'none' and add_p:
-                predict_selector.append('p_' + label)
+                predict_selector.append('P:' + label)
             if label != 'none' and not add_p and label not in labelset_selector:
                 predict_selector.append(label)
         if add_p:
@@ -104,11 +104,11 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
         for index, label in enumerate(get_labelset_selector(add_p=False)):
             label_xy_dict[label] = label
             if split_label:
-                label_xy_dict['p_' + label] = 'p_' + label
+                label_xy_dict['P:' + label] = 'P:' + label
             else:
-                label_xy_dict['p_' + label] = label
+                label_xy_dict['P:' + label] = label
             label_s_dict[label] = index * 3 + 5
-            label_s_dict['p_' + label] = index * 3 + 5
+            label_s_dict['P:' + label] = index * 3 + 5
         split_dict = {'train': 1, 'val': 2, 'test': 3}
         if_predict_dict = {'True': 1, 'False': 2}
         if axis == 's':
@@ -134,15 +134,15 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
         color_list = get_color_list(len(label_set))
         color_dict = {}
         for index, label in enumerate(label_set):
-            if label[:2] != 'p_':
+            if label[:2] != 'P:':
                 color_dict[label] = color_list[index]
         for index, label in enumerate(label_set):
-            if label[:2] == 'p_' and split_label:
+            if label[:2] == 'P:' and split_label:
                 if label[2:] in color_dict:
                     color_dict[label] = color_dict[label[2:]]
                 else:
                     color_dict[label] = color_list[index]
-            elif label[:2] == 'p_' and not split_label:
+            elif label[:2] == 'P:' and not split_label:
                 if label[2:] in color_dict:
                     color_dict[label] = complementary_color(color_dict[label[2:]])
                 else:
@@ -321,10 +321,10 @@ def get_interactive_tab(label_set, pd_data, img_shape=None):
     ground_truth_label_set = []
     predict_label_set = []
     for label in label_set:
-        if not label.startswith('p_'):
+        if not label.startswith('P:'):
             ground_truth_label_set.append(label)
     for label in label_set:
-        if label.startswith('p_'):
+        if label.startswith('P:'):
             predict_label_set.append(label[2:])
     valid_columns = [i for i in pd_data.columns if i not in ['img_idx', 'label_idx']]
     ground_truth_label_set.sort()

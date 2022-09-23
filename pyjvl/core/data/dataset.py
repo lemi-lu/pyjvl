@@ -115,6 +115,63 @@ class BaseDataset:
             info = self.infos[i]
             info.split_type = func(self._get_base_item(i))
 
+    def merge(self, other, replace=False):
+        """
+        Merge other dataset
+        Args:
+            other: another dataset.
+            replace: replace with other info:class:LabelInfo when the img path are same if set true,
+                    else concat other info. Default `False`.
+        Returns:
+            merged dataset
+        """
+        if len(self) == 0 and len(other) == 0:
+            return self
+        if len(self) == 0 and len(other) != 0:
+            return other
+        elif len(self) != 0 and len(other) == 0:
+            return self
+
+        sorted_idxs = np.argsort(self.imgs)
+        imgs = [self.imgs[idx] for idx in sorted_idxs]
+        infos = deepcopy([self.infos[idx] for idx in sorted_idxs])
+
+        sorted_idxs = np.argsort(other.imgs)
+        other_imgs = [other.imgs[idx] for idx in sorted_idxs]
+        other_infos = deepcopy([other.infos[idx] for idx in sorted_idxs])
+
+        new_imgs = []
+        new_infos = []
+        i, j = 0, 0
+        while i < len(imgs) and j < len(other_imgs):
+            if imgs[i] < other_imgs[j]:
+                new_imgs.append(imgs[i])
+                new_infos.append(infos[i])
+                i += 1
+            elif imgs[i] > other_imgs[j]:
+                new_imgs.append(other_imgs[j])
+                new_infos.append(other_infos[j])
+                j += 1
+            elif imgs[i] == other_imgs[j]:
+                new_imgs.append(imgs[i])
+                if replace:
+                    new_infos.append(other_infos[j])
+                else:
+                    new_info = infos[i]
+                    for key, value in new_info.items():
+                        assert key in other_infos[j]
+                        new_info[key] += other_infos[j][key]
+                    new_infos.append(new_info)
+                i += 1
+                j += 1
+        if i == len(imgs):
+            new_imgs += other_imgs[j:]
+            new_infos += other_infos[j:]
+        else:
+            new_imgs += imgs[i:]
+            new_infos += infos[i:]
+        return self.__class__(new_imgs, new_infos)
+
     def update(self, other, refresh=False):
         diff_self = set(self.imgs) - set(other.imgs)
         new_imgs = []
@@ -143,10 +200,12 @@ class BaseDataset:
                     break
 
     def __add__(self, other):
-        new_dataset = deepcopy(self)
-        new_dataset.imgs = new_dataset.imgs + other.imgs
-        new_dataset.infos = new_dataset.infos + other.infos
-        return new_dataset
+        new_imgs = self.imgs + other.imgs
+        new_infos = self.infos + other.infos
+        return self.__class__(new_imgs, new_infos)
+
+    def __or__(self, other):
+        return self.merge(other)
 
     def __len__(self):
         '''
