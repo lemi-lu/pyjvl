@@ -3,9 +3,8 @@ Copyright (C) 2022 JABIL
 
 '''
 import random
-import math
 from copy import deepcopy
-import numpy as np
+
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -712,13 +711,16 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
 
 
 class BaseLabelInfoList(list):
-    def __add__(self, other):
+    def merge(self, other):
         assert len(self) == len(other)
         assert self.__class__.__name__ == other.__class__.__name__
         new_info_lst = []
         for info, other_info in zip(self, other):
             new_info_lst.append(info + other_info)
         return self.__class__(new_info_lst)
+
+    def __add__(self, other):
+        return self.__class__(list(deepcopy(self)) + list(deepcopy(other)))
 
     def labels(self):
         labels = []
