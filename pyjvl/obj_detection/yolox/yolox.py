@@ -97,17 +97,8 @@ class YOLOX(Detection):
         return x
 
     def training_step(self, batch: Any, batch_idx: int) -> Any:
-        if len(batch) == 1:
-            images, targets = [], []
-            for batch_i in batch:
-                bx, by = batch_i
-                images.append(bx)
-                targets += by
-            images = torch.cat(images, dim=0)
-        else:
-            images, targets = batch
+        images, targets = self._get_batch(batch)
 
-        targets = [{k: v for k, v in t.items()} for t in targets]
         targets = self.to_target_format(images, targets)
 
         loss, iou_loss, conf_loss, cls_loss, l1_loss, num_fg = self.forward(images, targets)
@@ -123,7 +114,7 @@ class YOLOX(Detection):
         return {"loss": loss}
 
     def validation_step(self, batch, batch_idx):
-        images, targets = batch
+        images, targets = self._get_batch(batch)
         outs = self.forward(images)
         input_sizes = [images.shape[-2:]] * images.shape[0]
         outs = self.head.postprocess_detections(outs, input_sizes)
@@ -146,6 +137,18 @@ class YOLOX(Detection):
                       on_epoch=True,
                       prog_bar=True,
                       batch_size=len(batch))
+
+    def _get_batch(self, batch):
+        if len(batch) >= 2 and isinstance(batch, list):
+            images, targets = [], []
+            for batch_i in batch:
+                bx, by = batch_i
+                images.append(bx)
+                targets += by
+            images = torch.cat(images, dim=0)
+        else:
+            images, targets = batch
+        return images, targets
 
     def validation_epoch_end(self, outputs) -> None:
         for name, metric in self.val_metrics.items():
