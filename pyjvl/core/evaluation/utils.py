@@ -8,7 +8,7 @@ __all__ = ['add_iou_columns', 'EvalMultiClassifications']
 
 
 def add_iou_columns(dataview, report_dataframe):
-    labelset = dataview.classes
+    labelset = dataview.classes['ground_truth']
     inter_dict = {}
     union_dict = {}
     inter_sum = 0
@@ -37,7 +37,7 @@ def add_iou_columns(dataview, report_dataframe):
     for label in labelset:
         iou_dict[label] = np.sum(np.array(inter_dict[label])) / np.sum(np.array(union_dict[label]))
 
-    iou_array = np.array(list(iou_dict.values()))
+    iou_array = np.array(list(iou_dict.values())[1:])
     support_array = report_dataframe.loc[:, 'support'].to_numpy()[:-3]
     macro_avg = np.mean(iou_array)
     weighted_avg = np.sum(iou_array * support_array / np.sum(support_array))

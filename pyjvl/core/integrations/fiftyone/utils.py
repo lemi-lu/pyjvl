@@ -38,6 +38,9 @@ def delete_all_fiftyone_dataset():
     import fiftyone as fo
     for dataset_name in fo.list_datasets():
         fo.delete_dataset(dataset_name)
+    if get_session_info!='':
+        session = get_session()
+        session.refresh()
 
 
 def show_fiftyone_dataset(fiftyone_dataset, in_jupyter=False):

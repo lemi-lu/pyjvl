@@ -10,6 +10,7 @@ from .utils import *
 import pandas as pd
 import numpy as np
 from copy import deepcopy
+import os
 
 
 class BaseEval:
@@ -71,20 +72,20 @@ class BaseEval:
         fields = self._get_field_list(fields)
         dataset_view = self.session.dataset.match_tags(fields)
         if confidence is not None:
-            dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence)
+            dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence, only_matches=False)
         self.dataset_view = dataset_view
         return dataset_view
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         raise NotImplementedError
 
-    def _eval(self, fields='test', confidence=None, iou=0.5):
+    def _eval(self, fields='test', confidence=None, iou=0.5, compute_map=False):
         '''
         get eval result
         '''
         fields = self._get_field_list(fields)
         dataset_view = self._get_field_dataset(fields, confidence)
-        results = self._get_eval_result(dataset_view, iou)
+        results = self._get_eval_result(dataset_view, iou, compute_map)
         return results
 
     def get_table_result(self, fields='test', confidence=None, iou=0.5):
@@ -95,6 +96,7 @@ class BaseEval:
         results = self._eval(fields, confidence, iou)
         report = results.report()
         pd_data = pd.DataFrame.from_dict(report).round(2)
+        self.session.view = self.dataset_view
         return pd_data
 
     def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
@@ -102,8 +104,8 @@ class BaseEval:
         show confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
-        self.session.view = None
         results = self._eval(fields, confidence, iou)
+        self.session.view = self.dataset_view
         plot = results.plot_confusion_matrix()
         plot.show()
         self.session.plots.attach(plot)
@@ -116,27 +118,38 @@ class BaseEval:
         if classes is None:
             classes = self._filter_class_list(fields)
         if len(classes) != 0:
-            results = self._eval(fields, iou=iou)
+            results = self._eval(fields, iou=iou, compute_map=True)
             print('mAP:', results.mAP())
             plot = results.plot_pr_curves(classes=classes)
             plot.show()
+        self.session.view = self.dataset_view
 
     def sort_by(self, key, reverse=True):
         self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
-
-    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+    
+    def _check(self, dltp_path, on_selelct=False):
         if self.session.dataset is None:
             raise ValueError("No dataset!")
+        if os.path.exists(dltp_path):
+            os.remove(dltp_path)
+        if on_selelct:
+            if self.session.view is None:
+                raise KeyError('No views are selected')
+        
+    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+        self._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
         predict_infos = self.dataset.infos.get_predict_infos()
-        _ = self.get_table_result('all', confidence=confidence, iou=iou)
-        if not on_select:
-            iterators = self.session.dataset
-        else:
+        if on_select:
+            results = self._get_eval_result(self.session.view, iou, False)
             iterators = self.session.view
-
+        else:
+            fields = self._get_field_list('all')
+            dataset_view = self._get_field_dataset(fields, confidence)
+            results = self._get_eval_result(self.dataset_view, iou, False)
+            iterators = dataset_view
         for sample in iterators:
             if_append = False
             idx = sample.index
@@ -157,7 +170,6 @@ class BaseEval:
                     info_key = 'polygon'
             else:
                 raise ValueError('dataset type not support!')
-
             for label in ground_truth:
                 eval_type = label.eval
                 index = label.index
@@ -165,8 +177,6 @@ class BaseEval:
                     if_append = True
                     info['labels'][index] = info['labels'][index] + ':miss'
             for label in predict:
-                if not hasattr(label, 'eval'):
-                    continue
                 eval_type = label.eval
                 index = label.index
                 if eval_type != 'tp':
@@ -185,7 +195,7 @@ class SingleClassificationEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_classifications("predictions",
                                                         gt_field="ground_truth",
                                                         eval_key="eval",
@@ -223,18 +233,18 @@ class SingleClassificationEval(BaseEval):
         plot.show()
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
-        if self.session.dataset is None:
-            raise ValueError("No dataset!")
+        self._check(dltp.path, on_select)
         new_imgs = []
         new_infos = []
-        _ = self.get_table_result('all', confidence=confidence, iou=iou)
-
         if on_select:
             for sample in self.session.view:
                 info = self.dataset.infos[sample.index]
                 new_imgs.append(sample.filepath)
                 new_infos.append(info)
         else:
+            fields = self._get_field_list('all')
+            dataset_view = self._get_field_dataset(fields, confidence)
+            results = self._get_eval_result(self.dataset_view, iou, False)
             for sample in self.session.dataset:
                 if sample.eval is not None and not sample.eval:
                     info = self.dataset.infos[sample.index]
@@ -248,7 +258,7 @@ class MultiClassificationEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = EvalMultiClassifications(dataset_view, 'predictions',
                                            gt_field="ground_truth",
                                            eval_key="eval",
@@ -261,8 +271,7 @@ class MultiClassificationEval(BaseEval):
         raise KeyError('Multi classification not support confusion_matrix')
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
-        if self.session.dataset is None:
-            raise ValueError("No dataset!")
+        self._check(dltp.path, on_select)
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
@@ -297,12 +306,12 @@ class ObjDetectionEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
                                                    gt_field="ground_truth",
                                                    eval_key="eval",
                                                    iou=iou,
-                                                   compute_mAP=True,
+                                                   compute_mAP=compute_map,
                                                    )
         return results
 
@@ -311,12 +320,12 @@ class ObjDetectionOrientedEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
                                                    gt_field="ground_truth",
                                                    eval_key="eval",
                                                    iou=iou,
-                                                   compute_mAP=True,
+                                                   compute_mAP=compute_map,
                                                    )
         return results
 
@@ -325,12 +334,12 @@ class InstanceSegmEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
                                                    gt_field="ground_truth",
                                                    eval_key="eval",
                                                    iou=iou,
-                                                   compute_mAP=True,
+                                                   compute_mAP=compute_map,
                                                    )
         return results
 
@@ -339,7 +348,7 @@ class SemanticSegmEval(BaseEval):
     def __init__(self, dataset):
         super().__init__(dataset)
 
-    def _get_eval_result(self, dataset_view, iou=0.5):
+    def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_segmentations(
             "predictions",
             gt_field="ground_truth",
@@ -394,12 +403,9 @@ class SemanticSegmEval(BaseEval):
         plot.show()
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
-        if self.session.dataset is None:
-            raise ValueError("No dataset!")
+        self._check(dltp.path, on_select)
         new_imgs = []
         new_infos = []
-        _ = self.get_table_result('all', confidence=confidence, iou=iou)
-
         if on_select:
             for sample in self.session.view:
                 info = self.dataset.infos[sample.index]

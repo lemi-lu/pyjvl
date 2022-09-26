@@ -93,8 +93,8 @@ def get_region_center(region):
     for r in region:
         max_x = max(max_x, r[1] + 1)
         max_y = max(max_y, r[2] + 1)
-    x_array = np.zeros(max_x)
-    y_array = np.zeros(max_y)
+    x_array = np.zeros(int(max_x.item()))
+    y_array = np.zeros(int(max_y.item()))
     for r in region:
         y_array[r[2]] += r[1] - r[0] + 1
         x_array[r[0]:r[1]] += 1

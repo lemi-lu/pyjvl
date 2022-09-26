@@ -1039,7 +1039,8 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
     def labels(self):
         labels = ['background']
         for info in self:
-            labels += info['labels']
+            if info['labels'] != 'background':
+                labels += info['labels']
         return labels
 
     def nms(self, iou_threshold=0.5):
