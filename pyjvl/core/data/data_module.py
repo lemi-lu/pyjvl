@@ -35,6 +35,7 @@ class DefaultDataModule(pl.LightningDataModule):
                  train_batch_sampler='balance',
                  train_batch_tfm=None,
                  val_batch_tfm=None,
+                 num_background=None,
                  **kwargs):
         super().__init__()
         self.dataset = deepcopy(dataset)
@@ -51,7 +52,10 @@ class DefaultDataModule(pl.LightningDataModule):
         self.test_dataset = self.dataset.filter_by_split_type('test')
 
         if isinstance(train_batch_sampler, str):
-            train_batch_sampler = batch_sampler_factory(train_batch_sampler, self.train_dataset.infos, bs)
+            train_batch_sampler = batch_sampler_factory(train_batch_sampler,
+                                                        self.train_dataset.infos,
+                                                        bs,
+                                                        num_background=num_background)
         self.train_batch_sampler = train_batch_sampler
 
     def train_dataloader(self):

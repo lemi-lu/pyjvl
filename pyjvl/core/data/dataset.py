@@ -442,20 +442,24 @@ class BaseDataset:
         SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
-                       train_batch_tfm=None, val_batch_tfm=None, **kwargs):
+                       train_batch_tfm=None, val_batch_tfm=None, num_background=None, **kwargs):
         '''
         convert to pytorch_lightning.LightningDataModule
-        In:
-            bs: batch_size
-            num_workers: workers number
-            batch_sampler: one of [None, 'balance']
+        Args:
+            bs (int): batch_size
+            num_workers (int): workers number
+            batch_sampler (Optional[str]): one of [None, 'balance']
             train_batch_tfm:
             val_batch_tfm:
+            num_background (int): how many background images included in one batch.
+                If set None, the background images will be sampled as a category.
+                Default: None.
         '''
         from .data_module import DefaultDataModule
         return DefaultDataModule(self, bs=bs, num_workers=num_workers,
                                  train_batch_sampler=train_batch_sampler,
-                                 train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm, **kwargs)
+                                 train_batch_tfm=train_batch_tfm, val_batch_tfm=val_batch_tfm,
+                                 num_background=num_background, **kwargs)
 
     def set_numpy_tfms(self, train_tfms, val_tfms='same_as_train'):
         '''

@@ -32,12 +32,18 @@ class UniformSampler:
             k -= len(self.items)
         return k_items
 
+    def __len__(self):
+        return len(self.items)
+
 
 class BalanceSampler(Sampler):
-    def __init__(self, infos: BaseLabelInfoList, bs: int):
+    def __init__(self, infos: BaseLabelInfoList, bs: int, num_background: int = None):
         super().__init__(infos)
+        if num_background is not None:
+            assert 0 <= num_background < bs
         self.infos = infos
         self.bs = bs
+        self.num_background = num_background
         self.single_labels = self.assgin_single_label(self.infos)
         self.by_cls_idxs: Dict[str, UniformSampler] = {}
         labelset = []
@@ -46,15 +52,29 @@ class BalanceSampler(Sampler):
             self.by_cls_idxs[label] = UniformSampler(idxs)
             if len(idxs) > 0:
                 labelset.append(label)
-        self.labelset_sampler = UniformSampler(labelset)
+
+        if "background" not in labelset:
+            self.has_bg = False
+            self.neg_labelset_sampler = UniformSampler(labelset)
+            self.full_labelset_sampler = UniformSampler(["background"] + labelset)
+        else:
+            self.has_bg = True
+            self.neg_labelset_sampler = UniformSampler(labelset[1:])
+            self.full_labelset_sampler = UniformSampler(labelset)
 
     def __iter__(self) -> Iterator[T_co]:
         bs_idxs = []
         for _ in range(len(self)):
             if len(bs_idxs) == 0:
-                pick_labels = self.labelset_sampler(k=self.bs)
+                if self.num_background is not None and self.has_bg:
+                    n_pos = self.num_background
+                    n_neg = self.bs - n_pos
+                    pick_labels = self.neg_labelset_sampler(k=n_neg)
+                    pick_labels += ["background"] * n_pos
+                else:
+                    pick_labels = self.full_labelset_sampler(k=self.bs)
                 for lbl in pick_labels:
-                    bs_idxs += self.by_cls_idxs[lbl](1)
+                    bs_idxs.append(self.by_cls_idxs[lbl](k=1)[0])
             idx = bs_idxs.pop()
             yield idx
 
@@ -91,10 +111,10 @@ class BalanceSampler(Sampler):
         return len(self.infos)
 
 
-def batch_sampler_factory(name, infos, bs):
+def batch_sampler_factory(name, infos, bs, num_background=None):
     batch_sampler_class_table = {
         'balance': BalanceSampler,
     }
 
     assert name in batch_sampler_class_table
-    return BatchSampler(BalanceSampler(infos, bs), batch_size=bs, drop_last=True)
+    return BatchSampler(BalanceSampler(infos, bs, num_background=num_background), batch_size=bs, drop_last=True)
