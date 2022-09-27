@@ -77,10 +77,31 @@ class BaseDataset:
         if session.view is None:
             raise ValueError("No data is selected, please select data in fiftyone first")
         idx = []
+        idx2 = {}
+        if self.__class__.__name__ == 'ObjDetectionDataset':
+            dataset_type = 'detection'
+        elif self.__class__.__name__ in ['ObjDetectionOrientedDataset', 'InstanceSegmDataset']:
+            dataset_type = 'polygon'
+        else:
+            dataset_type = 'other'
         for sample in session.view:
-            if sample.index not in idx:
-                idx.append(sample.index)
-        new_dataset = self.filter_by_idxs(idx)
+            idx.append(sample.index)
+            if dataset_type == 'detection':
+                label_index = []
+                for detection in sample.ground_truth.detections:
+                    label_index.append(detection['index'])
+                idx2[sample.index]=label_index
+            if dataset_type == 'polygon':
+                label_index = []
+                for detection in sample.ground_truth.polylines:
+                    label_index.append(detection['index'])
+                idx2[sample.index]=label_index
+        new_dataset = deepcopy(self)
+        if dataset_type != 'other':
+            for index in idx2.keys():
+                for index2 in idx2[index]:
+                    new_dataset.infos[index]['labels'][index2] = new_dataset.infos[index]['labels'][index2] + ':error'
+        new_dataset = new_dataset.filter_by_idxs(idx)
         return new_dataset
 
     def update_from_dltp(self, dltp_path):
@@ -374,9 +395,11 @@ class BaseDataset:
          """
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
 
-        def remove_miss(item):
+        def remove_miss_and_error(item):
             if item['label'].endswith(':miss'):
                 item['label'] = item['label'][:-5]
+            if item['label'].endswith(':error'):
+                item['label'] = item['label'][:-6]
             return item
 
         NAME_MATCH = {
@@ -395,7 +418,7 @@ class BaseDataset:
         else:
             raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
         new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].endswith(':over'))
-        new_dataset.infos = new_dataset.infos.tfm(remove_miss)
+        new_dataset.infos = new_dataset.infos.tfm(remove_miss_and_error)
         return new_dataset
 
     def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
