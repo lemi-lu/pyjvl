@@ -1,10 +1,10 @@
 """
 Copyright (C) 2022 JABIL
 """
+import cv2
 import numpy as np
 from tqdm import auto
 from copy import deepcopy
-from skimage import measure
 from typing import Optional, Union, Callable, Dict, List
 
 import torch
@@ -20,29 +20,55 @@ from .decoder import UnetDecoder
 
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import SemanticSegmDataset
-from pyjvl.core.data.label_info import SemanticSegmLabelInfo
+from pyjvl.core.utilities.region import mask_to_rle
 from pyjvl.semantic_segm.core.model import SegmentationModel
 from pyjvl.semantic_segm.core.losses import dice_loss, multiclass_dice_coeff, dice_coeff
 
 
-class UNet(SegmentationModel):
+class DynamicUnet(SegmentationModel):
     backbones: Registry = UNET_BACKBONES
 
     def __init__(self,
                  data_info: DatasetInfo,
                  encoder_name: str = "resnet18",
                  encoder_depth: int = 5,
-                 encoder_weights: Optional[str] = "imagenet",
+                 pretrained: Union[bool, str] = True,
                  decoder_use_batchnorm: bool = True,
                  decoder_channels: List[int] = (256, 128, 64, 32, 16),
                  decoder_attention_type: Optional[str] = None,
                  in_channels: int = 3,
-                 activation: Optional[Union[str, callable]] = None,
                  learning_rate: float = '1e-4',
                  optimizer: str = "AdamW",
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None,
                  ):
+        """Unet_ is a fully convolution neural network for image semantic segmentation. Consist of *encoder*
+        and *decoder* parts connected with *skip connections*. Encoder extract features of different spatial
+        resolution (skip connections) which are used by decoder to define accurate segmentation mask.
+        Use *concatenation* for fusing decoder blocks with skip connections.
+
+        Args:
+            data_info: the information of input images,
+                    e.g:(labelset=['background', 'label1', 'label2'], img_channel=3, multi_label=True)
+            encoder_name: Name of the classification model that will be used as an encoder (backbone)
+                    to extract features of different spatial resolution
+            encoder_depth: A number of stages used in encoder in range [3, 5]. Each stage generate features
+                    two times smaller in spatial dimensions than previous one (e.g. for depth 0 we will have features
+                    with shapes [(N, C, H, W),], for depth 1 - [(N, C, H, W), (N, C, H // 2, W // 2)] and so on).
+                    Default is 5
+            pretrained: One of **False** (not pretrained weights), **"True"** (pre-training on ImageNet)
+            decoder_use_batchnorm: If **True**, BatchNorm2d layer between Conv2D and Activation layers
+                    is used. If **"inplace"** InplaceABN will be used, allows to decrease memory consumption.
+                    Available options are **True, False, "inplace"**
+            decoder_channels: List of integers which specify **in_channels** parameter for convolutions used in decoder.
+                    Length of the list should be the same as **encoder_depth**
+            decoder_attention_type: Attention module used in decoder of the model. Available options are
+                    **None** and **scse** (https://arxiv.org/abs/1808.08127).
+            in_channels: A number of input channels for the model, default is 3 (RGB images)
+
+        Returns:
+            ``torch.nn.Module``: DynamicUnet
+        """
 
         self.save_hyperparameters()
 
@@ -60,7 +86,7 @@ class UNet(SegmentationModel):
 
         self.encoder = self.get_backbone_from_registry(encoder_name)(in_channels=in_channels,
                                                                      depth=encoder_depth,
-                                                                     weights=encoder_weights)
+                                                                     pretrained=pretrained)
 
         self.decoder = UnetDecoder(
             encoder_channels=self.encoder.out_channels,
@@ -74,15 +100,15 @@ class UNet(SegmentationModel):
         self.segmentation_head = SegmentationHead(
             in_channels=decoder_channels[-1],
             out_channels=self.num_classes,
-            activation=activation,
             kernel_size=3,
         )
 
-        self.name = "u-{}".format(encoder_name)
         self.initialize()
         self.criterion = nn.CrossEntropyLoss()
-        optimizer = optim.AdamW(self.parameters(), lr=learning_rate, weight_decay=1e-3)
-        self.scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'max', patience=2)  # goal: maximize Dice score
+        model_parameters = filter(lambda p: p.requires_grad, self.parameters())
+        optimizer = optim.AdamW(model_parameters, lr=learning_rate, weight_decay=1e-3)
+        # goal: maximize Dice score
+        self.scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'max', patience=2)
 
     def to_target_format(self, images, targets):
         device = images.device
@@ -123,7 +149,8 @@ class UNet(SegmentationModel):
         log_dict = {"train_loss": loss.item()}
         self.log_dict(log_dict,
                       on_epoch=True,
-                      prog_bar=True)
+                      prog_bar=True,
+                      batch_size=len(batch))
 
         return {
             "loss": loss,
@@ -141,9 +168,9 @@ class UNet(SegmentationModel):
         mask_true = self.to_target_format(images, targets)
         mask_pred = self.forward(images)
         val_loss = self.criterion(mask_pred, mask_true) \
-               + dice_loss(F.softmax(mask_pred, dim=1).float(),
-                           mask_true,
-                           multiclass=True)
+                   + dice_loss(F.softmax(mask_pred, dim=1).float(),
+                               mask_true,
+                               multiclass=True)
 
         if len(self.labelset) == 1:
             mask_pred = (F.sigmoid(mask_pred) > 0.5).float()
@@ -162,42 +189,44 @@ class UNet(SegmentationModel):
 
         self.log_dict(log_dict,
                       on_epoch=True,
-                      prog_bar=True)
+                      prog_bar=True,
+                      batch_size=len(batch))
 
         return {
             "dice_score": dice_score,
         }
 
-    def configure_optimizers(self):
-        optimizer = optim.AdamW(self.parameters(), lr=self.hparams.learning_rate, betas=(
-            0.9, 0.999), weight_decay=0.001)
-        # scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'max', patience=2)
-        scheduler = optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.95)
-        return [optimizer], [scheduler]
-
-    def predict(self, x, img_sizes, mask_threshold=0.5, area_threshold=3, mask_tfm=None):
+    def predict(self, x, img_sizes, area_threshold=100, width_threshold=10, height_threshold=10, mask_tfm=None):
         """Inference method. Switch model to `eval` mode, call `.forward(x)` with `torch.no_grad()`
         Args:
             x: 4D torch tensor with shape (batch_size, channels, height, width)
             img_sizes: The width and height of the original image
-            mask_threshold: filter mask by setting threshold
-            area_threshold: filter mask region by setting threshold
+            area_threshold: Float, filter mask region by setting area threshold.
+            width_threshold: Float, filter mask region by setting width threshold.
+            height_threshold: Float, filter mask region by setting height threshold.
             mask_tfm: If there is a data transform, it needs to be done
+
         Return:
-            prediction: 4D torch tensor with shape (batch_size, classes, height, width)
+            outputs: [{
+                    "regions": all_regions[i], # regions output format is : [[xs1, xe1, y1], [xs2, xe2, y2], ....]
+                    "labels": all_labels[i],  # labels output format is : ['defect', 'defect', ...]
+                    "scores": all_scores[i],  # scores output format is : [0.8, 0.7, ...]
+                },...]
         """
+        x = x.to(self.device)
         outputs = self.forward(x)
         input_sizes = [x.shape[-2:]] * x.shape[0]
-        return UNet.post_processing(outputs,
-                                    input_sizes=input_sizes,
-                                    img_sizes=img_sizes,
-                                    classes=self.labelset,
-                                    mask_threshold=mask_threshold,
-                                    area_threshold=area_threshold,
-                                    mask_tfm=mask_tfm)
+        return DynamicUnet.post_processing(outputs,
+                                           input_sizes=input_sizes,
+                                           img_sizes=img_sizes,
+                                           classes=self.labelset,
+                                           area_threshold=area_threshold,
+                                           width_threshold=width_threshold,
+                                           height_threshold=height_threshold,
+                                           mask_tfm=mask_tfm)
 
     @classmethod
-    def post_processing(cls, output, input_sizes, img_sizes, classes, mask_threshold=0.5, area_threshold=3,
+    def post_processing(cls, output, input_sizes, img_sizes, classes, area_threshold, width_threshold, height_threshold,
                         mask_tfm=None):
         """
         Args:
@@ -205,8 +234,9 @@ class UNet(SegmentationModel):
             input_sizes: List[Tuple(int, int)], model's input image sizes
             img_sizes: List[Tuple(int, int, int)] ,real image's size
             classes: List[str], labelset of model/dataset.
-            mask_threshold: Float, filter mask by setting threshold.
-            area_threshold: Float, filter mask region by setting threshold.
+            area_threshold: Float, filter mask region by setting area threshold.
+            width_threshold: Float, filter mask region by setting width threshold.
+            height_threshold: Float, filter mask region by setting height threshold.
             mask_tfm: Callable, a function to convert model's masks output, example: `fn(mask, input_size, image_size)
 
         Return:
@@ -216,64 +246,57 @@ class UNet(SegmentationModel):
                     "scores": all_scores[i],  # scores output format is : [0.8, 0.7, ...]
                 },...]
         """
-
-        def pixelcount(regionmask):
-            return np.sum(regionmask)
-
         all_regions = []
         all_scores = []
         all_labels = []
-        prob_mask = F.softmax(output, dim=1).float()
-
+        prob_outputs = F.softmax(output, dim=1).float()
         # The result of each image prediction is converted to mask image
-        for pred_score, input_size, img_size in zip(prob_mask, input_sizes, img_sizes):
-            pred_mask = F.one_hot(pred_score.argmax(dim=0), len(classes)).permute(2, 0, 1).numpy()
-            # Converts the score and mask to the specified format
-            tmp_h, tmp_w = input_size
-            tmp_masks = torch.zeros((tmp_h, tmp_w), dtype=torch.float32)
-            tmp_scores = torch.zeros((tmp_h, tmp_w), dtype=torch.float32)
-            print(pred_mask.shape)
-            for idx, pre_mask in enumerate(pred_mask):
-                print(idx)
-                s_index = np.argwhere(pre_mask == 1)
-                print(s_index)
-                for idx_x, idx_y in s_index:
-                    tmp_masks[idx_x][idx_y] = idx
-                    tmp_scores[idx_x][idx_y] = prob_mask[idx][idx_x][idx_y]
-            pred_score = tmp_scores
-            pred_mask = tmp_masks
-            if mask_tfm:
-                pred_mask = mask_tfm(pred_mask, input_size, img_size)
-
+        for pred_i, input_size, img_size in zip(prob_outputs, input_sizes, img_sizes):
+            pred_thresh, pred_mask = pred_i.max(dim=0)
             # get label connected regions of an integer array.
-            label, region_num = measure.label(pred_mask, background=0, return_num=True, connectivity=2)
-            # get measure properties of labeled image regions.
-            region_props = measure.regionprops(label, extra_properties=(pixelcount,))
-            # Find the area of each region
-            regions_area = [region_prop.pixelcount for region_prop in region_props]
-            for idx, region in enumerate(regions_area):
-                if region < area_threshold:
-                    # Filter out the region area less than the region area
-                    label[label == idx] = 0
-                    region_num = region_num - 1
-
-            mask = np.array(np.squeeze(label), dtype=np.uint8)
-            # Constructing a fake labelset and converting mask format
-            fake_labelset = [classes[-1] for _ in range(region_num+1)]
-            info = SemanticSegmLabelInfo().from_mask(mask, fake_labelset)
-            # add score
+            # Get how many categories the picture predicts
+            pred_label_num = list(set(pred_mask.flatten().tolist()))
             scores = []
-            pred_score = np.squeeze(pred_score)
-            for idx in range(1, region_num+1):
-                index_list = np.squeeze(np.argwhere(mask == idx))
-                tmp_scores = [pred_score[1:, single_index[0], single_index[1]] for single_index in index_list]
-                scores.append(np.mean(tmp_scores))
-
-            all_regions.append(info['regions'])
+            info_regions = []
+            info_labels = []
+            for i in range(1, len(pred_label_num)):
+                pixel_label = pred_label_num[i]
+                pred_i_mask = deepcopy(pred_mask)
+                pred_i_mask[pred_i_mask != pixel_label] = 0
+                pred_i_label = classes[pixel_label]
+                pred_i_mask = pred_i_mask.cpu().numpy().astype(np.uint8)
+                # get measure properties of labeled image regions.
+                num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(pred_i_mask, connectivity=8)
+                update_centroids = []
+                for idx, stats_centroids in enumerate(zip(stats, centroids)):
+                    (l_x, l_y, l_w, l_h, l_area), centroid = stats_centroids
+                    if l_area < area_threshold or l_w < width_threshold or l_h < height_threshold:
+                        # Filter out the region area less than the region area
+                        label[label == idx] = 0
+                        num_labels = num_labels - 1
+                    else:
+                        update_centroids.append(centroid)
+                # add score by the central point of each connected region
+                for idx in range(1, len(update_centroids)):
+                    center_x, center_y = update_centroids[idx]
+                    scores.append(float(pred_thresh[int(center_x)][int(center_y)]))
+                # Constructing a fake labelset and converting mask format
+                pred_labels = [pred_i_label for _ in range(num_labels)]
+                pred_i_label = np.array(np.squeeze(label), dtype=np.uint16)
+                if mask_tfm:
+                    pred_i_label = mask_tfm(pred_i_label, input_size, img_size)
+                mask_num = list(set(pred_i_label.flatten().tolist()))
+                for idx in range(1, len(mask_num)):
+                    single_mask_num = mask_num[idx]
+                    single_pred_label = pred_i_label.copy()
+                    single_pred_label[single_mask_num != single_mask_num] = 0
+                    single_region = mask_to_rle(single_pred_label)
+                    info_regions.append(single_region)
+                    info_labels.append(pred_labels[idx])
+            all_regions.append(info_regions)
             all_scores.append(scores)
-            all_labels.append(info['labels'])
+            all_labels.append(info_labels)
 
-        # return all_regions, all_scores, all_labels
         outputs = torch.jit.annotate(List[Dict[str, torch.Tensor]], [])
         num_images = len(all_regions)
         for i in range(num_images):
@@ -298,21 +321,18 @@ class UNet(SegmentationModel):
                         bs=2,
                         num_workers=4,
                         **kwargs) -> SemanticSegmDataset:
-
+        dataset.clean_predict_infos()
         # Create a dataset which all data belong to test.
         tmp_dataset = deepcopy(dataset)
         for info in tmp_dataset.infos:
             info.split_type = "val"
 
         dm = tmp_dataset.to_data_module(bs, num_workers=num_workers)
-
         predict_outputs = self._predict_dataloader(dm.val_dataloader(),
                                                    **kwargs)
 
-        new_infos = []
-        for info, po in zip(dataset.infos, predict_outputs):
-            po_info = deepcopy(info)
-            po_info.update(po)
-            new_infos.append(po_info)
-        dataset.predict_infos = new_infos
+        for i in range(len(dataset.infos)):
+            info = dataset.infos[i]
+            pred_info = predict_outputs[i]
+            dataset.infos[i] = info + pred_info
         return dataset

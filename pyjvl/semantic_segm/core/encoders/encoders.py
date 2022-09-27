@@ -58,14 +58,14 @@ class _TimmUniversalEncoder(nn.Module):
 def _get_encoder_timm(name: str,
                       in_channels=3,
                       depth=5,
-                      weights=None,
+                      pretrained=None,
                       output_stride=32) -> _TimmUniversalEncoder:
     return _TimmUniversalEncoder(
         name=name,
         in_channels=in_channels,
         depth=depth,
         output_stride=output_stride,
-        pretrained=weights is not None,
+        pretrained=pretrained is not None,
     )
 
 

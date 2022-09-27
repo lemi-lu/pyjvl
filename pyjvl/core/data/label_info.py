@@ -670,6 +670,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         '''
         labels = []
         regions = []
+        scores = []
         info = deepcopy(self)
         for i in range(1, len(labelset)):
             if i in mask:
@@ -679,8 +680,10 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
                 region = mask_to_rle(temp_mask)
                 labels.append(label)
                 regions.append(region)
+                scores.append(None)
         info['labels'] = labels
         info['regions'] = regions
+        info['scores'] = scores
         return info
 
     def to_tensor(self, img_w, img_h):

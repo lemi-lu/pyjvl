@@ -116,7 +116,6 @@ class SegmentationModel(GeneralModel):
     def predict(self,
                 x,
                 img_sizes,
-                mask_threshold=None,
                 area_threshold=None,
                 mask_tfm=None):
         pass
