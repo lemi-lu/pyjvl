@@ -8,7 +8,7 @@ __all__ = ['add_iou_columns', 'EvalMultiClassifications']
 
 
 def add_iou_columns(dataview, report_dataframe):
-    labelset = dataview.classes['ground_truth']
+    labelset = list(report_dataframe.columns)[:-3]
     inter_dict = {}
     union_dict = {}
     inter_sum = 0

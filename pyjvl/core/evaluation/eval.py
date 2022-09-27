@@ -31,6 +31,11 @@ class BaseEval:
         if 'background' in labelset:
             labelset.remove('background')
         self.labelset = labelset
+        self.results = None
+        self.iou = None
+        self.compute_map = None
+        self.confidence = None
+        self.fields = set()
 
     def _filter_class_list(self, fields, num=5):
         '''
@@ -84,29 +89,50 @@ class BaseEval:
         get eval result
         '''
         fields = self._get_field_list(fields)
-        dataset_view = self._get_field_dataset(fields, confidence)
-        results = self._get_eval_result(dataset_view, iou, compute_map)
-        return results
+        eval_again = False
+        if set(fields) != self.fields:
+            eval_again = True
+        if self.compute_map != True and compute_map == True:
+            eval_again = True
+        if self.confidence!=confidence and compute_map==False:
+            eval_again = True
+        if self.iou != iou:
+            eval_again = True
+        if self.results is None:
+            eval_again = True
+        if eval_again:
+            fields = self._get_field_list(fields)
+            dataset_view = self._get_field_dataset(fields, confidence)
+            results = self._get_eval_result(dataset_view, iou, compute_map)
+            self.results=results
+            self.iou = iou
+            self.compute_map = compute_map
+            self.confidence = confidence
+            self.fields = set(fields)
 
-    def get_table_result(self, fields='test', confidence=None, iou=0.5):
+    def get_table_result(self, fields='test', confidence=0.5, iou=0.5, classes=None):
         '''
         show_table_rusult from result
         '''
-        fields = self._get_field_list(fields)
-        results = self._eval(fields, confidence, iou)
-        report = results.report()
+        self._eval(fields, confidence, iou)
+        report = self.results.report()
+        if classes is not None:
+            new_report = {}
+            for key in report.keys():
+                if key in self.labelset and key in classes or key not in self.labelset:
+                    new_report[key] = report[key]
+            report = new_report
         pd_data = pd.DataFrame.from_dict(report).round(2)
         self.session.view = self.dataset_view
         return pd_data
 
-    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+    def show_confusion_matrix(self, fields='test', confidence=0.5, iou=0.5, classes=None):
         '''
         show confusion_matrix from result
         '''
-        fields = self._get_field_list(fields)
-        results = self._eval(fields, confidence, iou)
+        self._eval(fields, confidence, iou)
         self.session.view = self.dataset_view
-        plot = results.plot_confusion_matrix()
+        plot = self.results.plot_confusion_matrix(classes)
         plot.show()
         self.session.plots.attach(plot)
 
@@ -114,19 +140,27 @@ class BaseEval:
         '''
         show pr_curve from result
         '''
+        import re
         fields = self._get_field_list(fields)
         if classes is None:
             classes = self._filter_class_list(fields)
         if len(classes) != 0:
-            results = self._eval(fields, iou=iou, compute_map=True)
-            print('mAP:', results.mAP())
-            plot = results.plot_pr_curves(classes=classes)
+            self._eval(fields, iou=iou, compute_map=True)
+            plot = self.results.plot_pr_curves(classes=classes, iou_thresh=iou)
+            AP_list = []
+            for data in plot._figure.to_dict()['data']:
+                name = data['name']
+                match = re.match('.*\(AP = (.*)\)',name)
+                AP = float(match.group(1))
+                AP_list.append(AP)
+            AP_list = np.array(AP_list)
+            print('mAP:', np.mean(AP_list))
             plot.show()
         self.session.view = self.dataset_view
 
     def sort_by(self, key, reverse=True):
-        self.session.view = self.session.dataset.sort_by(key, reverse=reverse)
-    
+        self.session.view = self.session.view.sort_by(key, reverse=reverse)
+
     def _check(self, dltp_path, on_selelct=False):
         if self.session.dataset is None:
             raise ValueError("No dataset!")
@@ -135,7 +169,7 @@ class BaseEval:
         if on_selelct:
             if self.session.view is None:
                 raise KeyError('No views are selected')
-        
+
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         new_imgs = []
@@ -144,12 +178,12 @@ class BaseEval:
         predict_infos = self.dataset.infos.get_predict_infos()
         if on_select:
             results = self._get_eval_result(self.session.view, iou, False)
+            self.results = None
             iterators = self.session.view
         else:
-            fields = self._get_field_list('all')
-            dataset_view = self._get_field_dataset(fields, confidence)
-            results = self._get_eval_result(self.dataset_view, iou, False)
-            iterators = dataset_view
+            self._eval('all', confidence=confidence, iou=iou, compute_map=False)
+            results = self.results
+            iterators = self.dataset_view
         for sample in iterators:
             if_append = False
             idx = sample.index
@@ -207,7 +241,6 @@ class SingleClassificationEval(BaseEval):
         '''
         show_table_rusult from result
         '''
-        fields = self._get_field_list(fields)
         pd_data = super().get_table_result(fields=fields, confidence=confidence).T
         pd_data.loc['accuracy', 'precision'] = ''
         pd_data.loc['accuracy', 'recall'] = ''
@@ -229,7 +262,7 @@ class SingleClassificationEval(BaseEval):
                                            classes=self.dataset.labelset(),
                                            )
         print('mAP:', results.mAP())
-        plot = results.plot_pr_curves(classes=classes)
+        plot = results.plot_pr_curves(classes=classes, iou_thresh=0.5)
         plot.show()
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
@@ -242,9 +275,7 @@ class SingleClassificationEval(BaseEval):
                 new_imgs.append(sample.filepath)
                 new_infos.append(info)
         else:
-            fields = self._get_field_list('all')
-            dataset_view = self._get_field_dataset(fields, confidence)
-            results = self._get_eval_result(self.dataset_view, iou, False)
+            self._eval('all', confidence=confidence, iou=iou, compute_map=False)
             for sample in self.session.dataset:
                 if sample.eval is not None and not sample.eval:
                     info = self.dataset.infos[sample.index]
@@ -267,7 +298,7 @@ class MultiClassificationEval(BaseEval):
                                            )
         return results
 
-    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+    def show_confusion_matrix(self, fields='test', confidence=0.5, iou=0.5):
         raise KeyError('Multi classification not support confusion_matrix')
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
@@ -388,18 +419,18 @@ class SemanticSegmEval(BaseEval):
         show_table_rusult from result
         '''
         fields = self._get_field_list(fields)
-        result = super().get_table_result(fields=fields, confidence=None, iou=iou).T
-        result = add_iou_columns(self.dataset_view, result)
-        return result.T.round(2)
+        pd_data = super().get_table_result(fields=fields, confidence=None, iou=iou).T
+        pd_data = add_iou_columns(self.dataset_view, pd_data)
+        return pd_data.T.round(2)
 
-    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5):
+    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5, classes=None):
         '''
         show confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
         self.session.view = None
-        results = self._eval(fields=fields, confidence=None, iou=iou)
-        plot = results.plot_confusion_matrix()
+        self._eval(fields=fields, confidence=None, iou=iou)
+        plot = self.results.plot_confusion_matrix(classes)
         plot.show()
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):

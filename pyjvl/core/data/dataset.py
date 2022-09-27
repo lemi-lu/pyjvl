@@ -414,10 +414,7 @@ class BaseDataset:
                             3 : absolute image base path
         """
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
-        import os
-
-        os.umask(0)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=551, exist_ok=True)
         infos = self.infos.get_ground_truth_infos()
         SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode)
 
