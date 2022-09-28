@@ -56,11 +56,11 @@ class BalanceSampler(Sampler):
         if "background" not in labelset:
             self.has_bg = False
             self.neg_labelset_sampler = UniformSampler(labelset)
-            self.full_labelset_sampler = UniformSampler(["background"] + labelset)
         else:
             self.has_bg = True
             self.neg_labelset_sampler = UniformSampler(labelset[1:])
-            self.full_labelset_sampler = UniformSampler(labelset)
+
+        self.full_labelset_sampler = UniformSampler(labelset)
 
     def __iter__(self) -> Iterator[T_co]:
         bs_idxs = []
