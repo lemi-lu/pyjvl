@@ -7,6 +7,8 @@ import sqlite3
 import os
 import time
 
+from .region_blob import gen_filter_blob
+
 
 IMAGE2SPLITS_MAPPING_DICT = {0: 'train', 1: 'val', 2: 'test'}
 SPLITS2IMAGE_MAPPING_DICT = {'train': 0, 'val': 1, 'test': 2}
@@ -777,7 +779,6 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('delete table image custom data data successful')
 
-
     def batch_create_dltp_tables(self):
         self.createtable_image_custom_data()
         self.createtable_image_filters()
@@ -858,28 +859,60 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('batch insert table image custom data data successful')
 
-    def batch_inserttable_image_filters(self, parse_parent_dltp):
+    def batch_inserttable_image_filters(self, parse_parent_dltp=None, labelclasses_name=None):
         # for table image filters
         # table header format: id, project_id, name, expression
-        data_list = []
-        image_filters_data = parse_parent_dltp.parse_image_filters()
-        if len(image_filters_data['id']) > 0:
-            for idx in range(len(image_filters_data['id'])):
-                image_filters_id = image_filters_data['id'][idx]
-                image_filters_project_id = image_filters_data['project_id'][idx]
-                image_filters_name = image_filters_data['name'][idx]
-                image_filters_expression = image_filters_data['expression'][idx]
-                data_list.append((image_filters_id, image_filters_project_id, image_filters_name,
-                                  image_filters_expression))
+        if parse_parent_dltp is not None:
+            data_list = []
+            image_filters_data = parse_parent_dltp.parse_image_filters()
+            if len(image_filters_data['id']) > 0:
+                for idx in range(len(image_filters_data['id'])):
+                    image_filters_id = image_filters_data['id'][idx]
+                    image_filters_project_id = image_filters_data['project_id'][idx]
+                    image_filters_name = image_filters_data['name'][idx]
+                    image_filters_expression = image_filters_data['expression'][idx]
+                    data_list.append((image_filters_id, image_filters_project_id, image_filters_name,
+                                      image_filters_expression))
 
-        insert_sql = """
-            insert into image_filters(id, project_id, name, expression)
-            VALUES(?, ?, ?, ?)
-        """
-        self.cursor.executemany(insert_sql, data_list)
-        self.conn.commit()
-        # print('batch insert table image filters data successful')
+            insert_sql = """
+                insert into image_filters(id, project_id, name, expression)
+                VALUES(?, ?, ?, ?)
+            """
+            self.cursor.executemany(insert_sql, data_list)
+            self.conn.commit()
+            # print('batch insert table image filters data successful')
+        else:
+            if len(labelclasses_name) > 0:
+                # got the list of all the labels and found the Miss, over error
+                miss_list = []
+                over_list = []
+                error_list = []
+                for name in labelclasses_name:
+                    if name.endswith(':miss'):
+                        miss_list.append(name.encode())
+                    elif name.endswith(':over'):
+                        over_list.append(name.encode())
+                    elif name.endswith(':error'):
+                        error_list.append(name.encode())
 
+                expression_list = [gen_filter_blob(miss_list), gen_filter_blob(over_list), gen_filter_blob(error_list)]
+                image_filters_name_list = ['Miss', 'Over', 'Error']
+                data_list = []
+                for idx in range(len(image_filters_name_list)):
+                    image_filters_id = idx+1
+                    image_filters_project_id = 1
+                    image_filters_name = image_filters_name_list[idx]
+                    image_filters_expression = expression_list[idx]
+                    data_list.append((image_filters_id, image_filters_project_id, image_filters_name,
+                                      image_filters_expression))
+
+                insert_sql = """
+                    insert into image_filters(id, project_id, name, expression)
+                    VALUES(?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table image filters data successful')
 
     def batch_inserttable_label_class_custom_data(self, parse_parent_dltp):
         # for table label class custom data
@@ -922,7 +955,6 @@ class SqliteDltpGenerator:
         self.cursor.executemany(insert_sql, data_list)
         self.conn.commit()
         # print('batch insert table label custom data data successful')
-
 
     def batch_inserttable_project(self, parse_parent_dltp=None, image_base_path=None, method=None, creation_time=None,
                                   modification_time=None, name=None):
@@ -1083,7 +1115,6 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('batch insert table labelclasses data successful')
 
-
     def batch_inserttable_labelss(self, images_pid, labels_labelclass_id, labels_region, regiontype=1,
                                   ordinal_index=-1):
         # for table labels
@@ -1101,10 +1132,8 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('batch insert table labels data successful')
 
-
     @staticmethod
     def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode):
-        from pyjvl.core.data.label_info import ClassificationLabelInfo
         from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp is not None:
@@ -1231,6 +1260,8 @@ class SqliteDltpGenerator:
             # for table project
             gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
                                           name)
+            # for table image filters
+            gen.batch_inserttable_image_filters(parse_parent_dltp, final_labelclasses_name)
 
         gen.close_database()
 
@@ -1238,7 +1269,6 @@ class SqliteDltpGenerator:
     def parse_det_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, rotate=True):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
         from pyjvl.core.utilities.color import get_color_list
-        from pyjvl.core.data.label_info import ObjDetectionLabelInfo, ObjDetectionOrientedLabelInfo
 
         if parse_parent_dltp:
             project_data = parse_parent_dltp.parse_project()
@@ -1389,14 +1419,14 @@ class SqliteDltpGenerator:
             # for table project
             gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
                                           name)
-
+            # for table image filters
+            gen.batch_inserttable_image_filters(parse_parent_dltp, final_labelclasses_name)
         gen.close_database()
 
     @staticmethod
     def parse_seg_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
         from pyjvl.core.utilities.color import get_color_list
-        from pyjvl.core.data.label_info import SemanticSegmLabelInfo, InstanceSegmLabelInfo
 
         if parse_parent_dltp:
             project_data = parse_parent_dltp.parse_project()
@@ -1496,7 +1526,6 @@ class SqliteDltpGenerator:
                         blob_region = obj_to_region_blob(seg_region)
                         labels_region.append(blob_region)
 
-
         creation_time = int(time.time())
         modification_time = int(time.time())
         name_desc = str(os.path.basename(image_base_path)) if image_base_path != '' else 'instance1'
@@ -1549,6 +1578,8 @@ class SqliteDltpGenerator:
             # for table project
             gen.batch_inserttable_project(parse_parent_dltp, image_base_path, method, creation_time, modification_time,
                                           name)
+            # for table image filters
+            gen.batch_inserttable_image_filters(parse_parent_dltp, final_labelclasses_name)
 
         gen.close_database()
 

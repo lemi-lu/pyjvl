@@ -35,8 +35,8 @@ def test_instancesegm_dataset_to_dltp(data_dir, tmp_path):
         image_base_path_mode=3)
 
     # Tests the new split_type attribute function
-    new_path = tmp_path / 'Example_ObjDetection_PillBags_gen1.dltp'
-    InstanceSegmDataset(dataset.imgs, dataset.infos).to_dltp(new_path)
-    new_dataset = InstanceSegmDataset.from_dltp(new_path)
-    assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
-    assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type
+    # new_path = tmp_path / 'Example_ObjDetection_PillBags_gen1.dltp'
+    # InstanceSegmDataset(dataset.imgs, dataset.infos).to_dltp(new_path)
+    # new_dataset = InstanceSegmDataset.from_dltp(new_path)
+    # assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
+    # assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type

@@ -157,3 +157,45 @@ def obj_to_region_blob(obj):
             return _write_nums(blob, obj['mask'], np.uint64)
 
     raise NotImplementedError
+
+
+def _gen_one_filter_condition(blob, var_name):
+    # generate sigle filter condition
+    blob = _write_str(blob, b'FilterCriterion')
+    blob = _write_str(blob, b'UsedLabelClasses')
+    blob = _write_str(blob, b'Contains')
+    blob = _write_nums(blob, 10, np.uint32)
+    blob = _write_nums(blob, 0, np.uint8)
+    blob = _write_str(blob, var_name)
+    blob = _write_nums(blob, 0, np.uint8)
+
+    return blob
+
+
+def _gen_single_filter_blob(var_name):
+    blob = bytearray()
+    blob = _write_nums(blob, 1, np.uint8)
+    blob = _gen_one_filter_condition(blob, var_name)
+
+    return blob
+
+
+def _gen_multi_filter_blob(var_name_list):
+    blob = bytearray()
+    blob = _write_nums(blob, 1, np.uint8)
+    blob = _write_str(blob, b'LogicalOp')
+    blob = _write_nums(blob, 1, np.uint32)
+    # params: var_num  represent how many variables are there
+    blob = _write_nums(blob, len(var_name_list), np.uint64)
+    for idx in range(len(var_name_list)):
+        var_name = var_name_list[idx]
+        blob = _gen_one_filter_condition(blob, var_name)
+
+    return blob
+
+
+def gen_filter_blob(filter_name_list):
+    if len(filter_name_list) == 1:
+        return _gen_single_filter_blob(var_name=filter_name_list[0])
+    else:
+        return _gen_multi_filter_blob(var_name_list=filter_name_list)
