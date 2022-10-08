@@ -5,7 +5,7 @@ Copyright (C) 2022 JABIL
 import numpy as np
 import cv2
 
-__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox']
+__all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons', 'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou']
 
 
 def _cnt_to_polygon(cnt):
@@ -157,3 +157,7 @@ def polygon_to_bbox(poly):
     y = poly[:, 1]
     l, r, t, b = min(x), max(x), min(y), max(y)
     return [l, t, r, b]
+
+def calc_polygon_iou(poly1, poly2):
+    # TODO
+    return 1

@@ -3,7 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 __all__ = ['scale_to_real', 'real_to_scale', 'ltwh_to_xywh', 'xywh_to_ltwh', 'ltwh_to_ltrb', 'ltrb_to_ltwh',
-           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box']
+           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box', 'calc_box_iou', 'calc_rot_box_iou']
 
 import numpy as np
 import math
@@ -140,3 +140,23 @@ def xywh_to_ltrb(box):
     r = box[0] + box[2] / 2
     b = box[1] + box[3] / 2
     return [l, t, r, b]
+
+def calc_box_iou(box1, box2):
+    x1, y1, x2, y2 = box1[0], box1[1], box1[2], box1[3]
+    a1, b1, a2, b2 = box2[0], box2[1], box2[2], box2[3]
+    x_inter1 = max(x1, a1)
+    y_inter1 = max(y1, b1)
+    x_inter2 = min(x2, a2)
+    y_inter2 = min(y2, b2)
+    width = x_inter2 - x_inter1
+    height = y_inter2 - y_inter1
+    inter = width * height
+    sbox1 = (x2 - x1) * (y2 - y1)
+    sbox2 = (a2 - a1) * (b2 - b1)
+    union = sbox1 + sbox2 - inter
+    iou = inter / union
+    return iou
+
+def calc_rot_box_iou(rot_box1, rot_box2):
+    # TODO
+    return 1

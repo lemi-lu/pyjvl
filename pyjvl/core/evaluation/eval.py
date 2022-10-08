@@ -36,6 +36,7 @@ class BaseEval:
         self.compute_map = None
         self.confidence = None
         self.fields = set()
+        self.conf_dict = {}
 
     def _filter_class_list(self, fields, num=5):
         '''
@@ -126,6 +127,298 @@ class BaseEval:
         self.session.view = self.dataset_view
         return pd_data
 
+    def get_over_miss_result(self, fields=['test', 'val'], confidence=0.5, iou=0.5, level='image_level'):
+        from pyjvl.core.utilities.box import calc_box_iou, calc_rot_box_iou
+        from pyjvl.core.utilities.region import calc_polygon_iou
+        if self.dataset.__class__.__name__ == 'ObjDetectionDataset':
+            calc_iou = calc_box_iou
+        elif self.dataset.__class__.__name__ == 'ObjDetectionOrientedDataset':
+            calc_iou = calc_rot_box_iou
+        elif self.dataset.__class__.__name__ == 'InstanceSegmDataset':
+            calc_iou = calc_polygon_iou
+        else:
+            raise ValueError('Unsupported dataset type!')
+
+        if level not in ['image_level','obj_count','obj_iou']:
+            raise ValueError('Unsupport level value!')
+
+        fields = self._get_field_list(fields)
+        if type(confidence) == float:
+            label_dict = {}
+            for i in self.dataset.infos.labelset()[1:]:
+                label_dict[i] = confidence
+        else:
+            label_dict = confidence
+            for i in self.dataset.infos.labelset()[1:]:
+                if i not in label_dict.keys():
+                    label_dict[i] = 0.5
+        over, miss, true = 0, 0, 0
+        count_list = []
+        for info in self.dataset.infos:
+            if info.split_type in fields:
+                gt_info = info.get_ground_truth_info()
+                pred_info = info.get_predict_info()
+                if_miss = False
+                if_over = False
+                if level == 'image_level':
+                    pred_num = 0
+                    gt_num = 0
+                    for label, score in zip(info['labels'], info['scores']):
+                        if score is None:
+                            gt_num+=1
+                        elif score>=label_dict[label]:
+                            pred_num+=1
+                    if gt_num == 0 and pred_num != 0:
+                        if_over = True
+                    elif gt_num !=0 and pred_num == 0:
+                        if_miss = True
+                elif level == 'obj_count':
+                    gt_dict = {}
+                    pred_dict = {}
+                    for label, score in zip(info['labels'], info['scores']):
+                        if score is None:
+                            if label not in gt_dict.keys():
+                                gt_dict[label]=1
+                            else:
+                                gt_dict[label]+=1
+                        elif score>=label_dict[label]:
+                            if label not in pred_dict.keys():
+                                pred_dict[label]=1
+                            else:
+                                pred_dict[label]+=1
+                    for key in (gt_dict | pred_dict).keys():
+                        if key in gt_dict.keys():
+                            gt_num = gt_dict[key]
+                        else:
+                            gt_num = 0
+
+                        if key in pred_dict.keys():
+                            pred_num = pred_dict[key]
+                        else:
+                            pred_num = 0
+                        if gt_num>pred_num:
+                            if_miss = True
+                        if gt_num<pred_num:
+                            if_over = True
+                elif level == 'obj_iou':
+                    gt_label_lst = gt_info['labels']
+                    gt_box_lst = gt_info['boxes']
+                    pred_label_lst = []
+                    pred_box_lst = []
+                    for label, box, score in zip(pred_info['labels'], pred_info['boxes'], pred_info['scores']):
+                        if score >= label_dict[label]:
+                            pred_label_lst.append(label)
+                            pred_box_lst.append(box)
+                    pred_traverse = [False]*len(pred_label_lst)
+                    if len(gt_label_lst) == 0 and len(pred_label_lst) != 0:
+                        if_over = True
+                    if len(gt_label_lst) != 0 and len(pred_label_lst) == 0:
+                        if_miss = True
+                    if_miss = False
+                    if_over = False
+                    for label, box in zip(gt_label_lst, gt_box_lst):
+                        max_index = -1
+                        max_iou = -1
+                        for index, (pred_label, pred_box, if_match) in enumerate(zip(pred_label_lst, pred_box_lst, pred_traverse)):
+                            if not if_match and label==pred_label:
+                                cur_iou = calc_iou(box, pred_box)
+                                if cur_iou >= max(iou, max_iou):
+                                    max_iou = cur_iou
+                                    max_index = index
+                        if max_iou != -1:
+                            pred_traverse[max_index] = True
+                        else:
+                            if_miss = True
+                    for i in pred_traverse:
+                        if not i:
+                            if_over = True
+                count_list.append(len(gt_info['labels']))
+                if if_miss:
+                    miss += 1
+                if if_over:
+                    over += 1
+                if not if_miss and not if_over:
+                    true += 1
+
+        count_list = np.array(count_list)
+        count_array = np.zeros_like(count_list)
+        count_array[count_list==0] = 1
+        Good = np.sum(count_array).item()
+        Bad = len(count_array) - Good
+
+        result_pd = pd.DataFrame(columns = ['Good','Bad','Miss', 'Over' ,'OK', 'Total'], index = ['Count', 'Real ratio(%)','Total ratio(%)'])
+        total = Good + Bad + 1e-12
+        result_pd.loc['Count'] = [Good, Bad, miss, over, true, Good + Bad]
+        result_pd.loc['Real ratio(%)'] = [1, 1, miss / (Bad + 1e-12), over / (Good + 1e-12), true / total, 1]
+        result_pd.loc['Total ratio(%)'] = [Good / total, Bad / total, miss / total, over / total, true / total, 1]
+        
+        result_pd.loc['Real ratio(%)',:] = result_pd.loc['Real ratio(%)',:].map(lambda x:format(x,'.2%'))
+        result_pd.loc['Total ratio(%)',:] = result_pd.loc['Total ratio(%)',:].map(lambda x:format(x,'.2%'))
+        result_pd.loc['Real ratio(%)',['Good', 'Bad', 'OK', 'Total']] = ''
+        pd_with_style = result_pd.style.highlight_between(subset=['Miss', 'Over'])
+        return pd_with_style
+
+    def show_over_miss_result(self):
+        import ipywidgets as widgets
+        from ipywidgets import interact, interactive, VBox, HBox, Layout
+        import pandas as pd
+
+        pd.set_option("display.max_columns", 100)
+
+        def get_confidence_tab():
+            confidence_tab = pd.DataFrame(confidence_dict, index=['confidence'])
+            display(setup_ui(confidence_tab))
+
+        def get_slider(name, value=0.5, min_max=(0,1)):
+            slider = widgets.FloatSlider(
+            value=value,
+            min=min_max[0],
+            max=min_max[1],
+            step=0.01,
+            description=name,
+            disabled=False,
+            continuous_update=False,
+            orientation='horizontal',
+            readout=True,
+            readout_format='.2f',
+            )
+            return slider
+
+        def setup_ui(tab):
+            out = widgets.Output()
+            with out:
+                display(tab)
+            return out
+
+        def change_split(x):
+            global fields
+            if x['name'] == 'label':
+                if x['new'] != 'Val and Test':
+                    fields =  x['new'].lower()
+                else:
+                    fields = ['test', 'val']
+                tab_show.update()
+
+        def change_level(x):
+            global level
+            if x['name'] == 'label':
+                if x['new'] == 'image level':
+                    level = 'image_level'
+                elif x['new'] == 'count level':
+                    level = 'obj_count'
+                else:
+                    level = 'obj_iou'
+                tab_show.update()
+
+        def change_label(x):
+            display(widgets_list[label_set.index(x)])
+
+        def change_iou(x):
+            global iou
+            if x['name'] == 'value':
+                iou = total_iou_widget.value
+                tab_show.update()
+
+        def change_tab():
+            tab = self.get_over_miss_result(fields, confidence = confidence_dict, iou = iou, level=level)
+            tab = setup_ui(tab)
+            display(tab)
+
+        def change_confidence(x):
+            if x['name'] == '_property_lock' and len(x['new'])!=0:
+                name = x['owner'].description
+                confidence_dict[name] = x['new']['value']
+                tab_show.update()
+                confidence_tab_show.update()
+
+        def add_conf(x):
+            for label in confidence_dict.keys():
+                new_value = min(confidence_dict[label] + total_confidence_widget.value, 1)
+                widgets_list[label_set.index(label)].value = new_value
+                confidence_dict[label] = new_value
+            tab_show.update()
+            confidence_tab_show.update()
+            
+        def sub_conf(x):
+            for label in confidence_dict.keys():
+                new_value = max(confidence_dict[label] - total_confidence_widget.value, 0)
+                widgets_list[label_set.index(label)].value = new_value
+                confidence_dict[label] = new_value
+            tab_show.update()
+            confidence_tab_show.update()
+
+        global widgets_list
+        global confidence_dict
+        global label_set
+        global iou
+        global fields
+        global level
+
+        confidence_dict = self.get_conf_dict()
+        label_set = self.labelset
+        iou = 0.5
+        fields = ['test']
+        level = 'image_level'
+
+        widgets_list = []
+        for label in label_set:
+            temp = get_slider(label, confidence_dict[label])
+            temp.observe(change_confidence)
+            widgets_list.append(temp)
+
+        split_selector = widgets.ToggleButtons(
+            options=['Train', 'Val', 'Test', 'Val and Test'],
+            description='split_type:',
+            value = 'Test',
+            disabled=False,
+            button_style='', # 'success', 'info', 'warning', 'danger' or ''
+        )
+
+        level_selector = widgets.ToggleButtons(
+            options=['image level', 'count level', 'iou level'],
+            value = 'image level',
+            description='level:',
+            disabled=False,
+            button_style='', # 'success', 'info', 'warning', 'danger' or ''
+        )
+        
+        add_button = widgets.Button(
+            description='+',
+            disabled=False,
+            button_style='', # 'success', 'info', 'warning', 'danger' or ''
+            tooltip='add score',
+            layout=Layout(height='auto', width='60px'),
+        )
+
+        subtract_button = widgets.Button(
+            description='-',
+            disabled=False,
+            button_style='', # 'success', 'info', 'warning', 'danger' or ''
+            tooltip='subtract score',
+            layout=Layout(height='auto', width='60px'),
+        )
+        
+        split_selector.style.button_width = '92px'
+        level_selector.style.button_width = '124px'
+        
+        total_confidence_widget = get_slider('scale', value = 0.01, min_max=(0,0.1))
+        total_iou_widget = get_slider('iou')
+        tab_show = interactive(change_tab)
+        confidence_tab_show = interactive(get_confidence_tab)
+
+        total_iou_widget.observe(change_iou)
+        dropdown = widgets.Dropdown(options=self.labelset)
+        dropdown_interact = interactive(change_label, x = dropdown)
+        split_selector.observe(change_split)
+        level_selector.observe(change_level)
+        add_button.on_click(add_conf)
+        subtract_button.on_click(sub_conf)
+
+        part1 = HBox([total_confidence_widget, add_button, subtract_button])
+        part2 = VBox([split_selector, level_selector, total_iou_widget, part1, dropdown_interact])
+        part3 = HBox([part2, tab_show])
+        return VBox([confidence_tab_show, part3])
+
     def show_confusion_matrix(self, fields='test', confidence=0.5, iou=0.5, classes=None):
         '''
         show confusion_matrix from result
@@ -136,14 +429,29 @@ class BaseEval:
         plot.show()
         self.session.plots.attach(plot)
 
-    def show_pr_curve(self, fields='test', classes=None, iou=0.5):
+    def get_conf_dict(self):
+        plot = self.show_pr_curve(fields=['test', 'val'], classes=None, iou=0.5, show_mAP=False)
+        return self.conf_dict
+
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True):
         '''
         show pr_curve from result
         '''
         import re
+        def get_best_conf(data):
+            max_f = -1
+            max_conf = 0.5
+            for conf, p, r in zip(data['customdata'], data['x'], data['y']):
+                f = 2*(p * r) / (p + r + 1e-12)
+                if f>=max_f:
+                    max_f = f
+                    max_conf = conf
+            return max_conf
+
         fields = self._get_field_list(fields)
         if classes is None:
             classes = self._filter_class_list(fields)
+        conf_dict = {}
         if len(classes) != 0:
             self._eval(fields, iou=iou, compute_map=True)
             plot = self.results.plot_pr_curves(classes=classes, iou_thresh=iou)
@@ -152,11 +460,24 @@ class BaseEval:
                 name = data['name']
                 match = re.match('.*\(AP = (.*)\)',name)
                 AP = float(match.group(1))
+                name = data['name'].split()[0]
+                if AP>=0.2:
+                    conf = get_best_conf(data)
+                else:
+                    conf = 0.5
+                conf_dict[name] = conf
                 AP_list.append(AP)
             AP_list = np.array(AP_list)
-            print('mAP:', np.mean(AP_list))
-            plot.show()
+            if show_mAP:
+                print('mAP:', np.mean(AP_list))
+        else:
+            plot = None
         self.session.view = self.dataset_view
+        for label in self.labelset:
+            if label not in conf_dict.keys():
+                conf_dict[label] = 0.5
+        self.conf_dict = conf_dict
+        return plot
 
     def sort_by(self, key, reverse=True):
         self.session.view = self.session.view.sort_by(key, reverse=reverse)
@@ -168,7 +489,7 @@ class BaseEval:
             os.remove(dltp_path)
         if on_selelct:
             if self.session.view is None:
-                raise KeyError('No views are selected')
+                raise ValueError('No views are selected')
 
     def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
@@ -247,7 +568,7 @@ class SingleClassificationEval(BaseEval):
         pd_data.loc['accuracy', 'support'] = pd_data.loc['macro avg', 'support']
         return pd_data.T.round(2)
 
-    def show_pr_curve(self, fields='test', classes=None, iou=0.5):
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True):
         '''
         show pr_curve from result
         '''
@@ -261,7 +582,8 @@ class SingleClassificationEval(BaseEval):
                                            method="simple",
                                            classes=self.dataset.labelset(),
                                            )
-        print('mAP:', results.mAP())
+        if show_mAP:
+            print('mAP:', results.mAP())
         plot = results.plot_pr_curves(classes=classes, iou_thresh=0.5)
         plot.show()
 
