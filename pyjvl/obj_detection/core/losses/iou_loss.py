@@ -12,7 +12,7 @@ class IOUloss(nn.Module):
         self.reduction = reduction
         self.loss_type = loss_type
 
-    def forward(self, pred, target):
+    def forward(self, pred, target, gain=None):
         assert pred.shape[0] == target.shape[0]
 
         pred = pred.view(-1, 4)
@@ -31,9 +31,11 @@ class IOUloss(nn.Module):
         area_i = torch.prod(br - tl, 1) * en
         area_u = area_p + area_g - area_i
         iou = (area_i) / (area_u + 1e-16)
+        if gain is not None:
+            iou = iou * gain
 
         if self.loss_type == "iou":
-            loss = 1 - iou ** 2
+            loss = 1 - iou
         elif self.loss_type == "giou":
             c_tl = torch.min(
                 (pred[:, :2] - pred[:, 2:] / 2), (target[:, :2] - target[:, 2:] / 2)

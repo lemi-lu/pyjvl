@@ -29,6 +29,7 @@ class RotateDetection(GeneralModel):
                  out_channel: int = 256,
                  last_maxpool: bool = True,
                  pretrained: Union[bool, str] = True,
+                 clockwise: bool = False,
                  learning_rate: float = None,
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
@@ -40,6 +41,7 @@ class RotateDetection(GeneralModel):
         super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
         self.labelset = data_info.labelset
         self.multi_label = data_info.multi_label
+        self.clockwise = clockwise
         self.num_classes = len(self.labelset)
         self.label2idx = {lbl: idx for idx, lbl in enumerate(self.labelset)}
 
@@ -75,7 +77,10 @@ class RotateDetection(GeneralModel):
             labels = torch.tensor(labels, dtype=torch.float32, device=images.device)
             metric_targets[idx]["labels"] = labels
             metric_targets[idx]["boxes"] = metric_targets[idx]["rot_boxes"]
-            metric_targets[idx]["boxes"][:, -1] = torch.deg2rad(metric_targets[idx]["boxes"][:, -1])
+            angle = torch.deg2rad(metric_targets[idx]["boxes"][:, -1])
+            if not self.clockwise:
+                angle = -angle
+            metric_targets[idx]["boxes"][:, -1] = angle
         return metric_targets
 
     def forward(self, images):
@@ -139,6 +144,7 @@ class RotateDetection(GeneralModel):
                 box_score_thresh=None,
                 box_nms_thresh=None,
                 box_detections_per_img=None,
+                clockwise=None,
                 **kwargs):
         x = x.to(self.device)
         outputs = self.forward(x)
@@ -150,7 +156,9 @@ class RotateDetection(GeneralModel):
                                  box_score_thresh=box_score_thresh if box_score_thresh is not None else p.box_score_thresh,
                                  box_nms_thresh=box_nms_thresh if box_nms_thresh is not None else p.box_nms_thresh,
                                  box_detections_per_img=box_detections_per_img if box_detections_per_img is not None
-                                 else p.box_detections_per_img)
+                                 else p.box_detections_per_img,
+                                 clockwise=clockwise if clockwise is not None else p.clockwise,
+                                 **kwargs)
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
@@ -209,6 +217,7 @@ class RotateDetection(GeneralModel):
                      box_score_thresh=0.05,
                      box_nms_thresh=0.5,
                      box_detections_per_img=100,
+                     clockwise=False,
                      **kwargs):
         """ Convert model outputs to human-readable results.
         Args:
@@ -237,11 +246,11 @@ class RotateDetection(GeneralModel):
 
         keys = ['boxes', 'labels', 'scores']
         outputs = [[op[k].cpu().numpy() for k in keys] for op in outputs]
-        results = cls._post_transform(outputs, input_sizes, image_sizes, classes, box_tfm, **kwargs)
+        results = cls._post_transform(outputs, input_sizes, image_sizes, classes, box_tfm, clockwise, **kwargs)
         return results
 
     @classmethod
-    def _post_transform(cls, outputs, input_sizes, img_sizes, classes, box_tfm=None, **kwargs):
+    def _post_transform(cls, outputs, input_sizes, img_sizes, classes, box_tfm=None, clockwise=False, **kwargs):
 
         ypred = []
         for o, in_size, img_size in zip(outputs, input_sizes, img_sizes):
@@ -261,6 +270,8 @@ class RotateDetection(GeneralModel):
 
                 box = [i.item() for i in box]
                 box[-1] = math.degrees(box[-1])
+                if not clockwise:
+                    box[-1] = -box[-1]
 
                 yp_bboxes.append(box)
                 yp_labels.append(classes[int(label)])

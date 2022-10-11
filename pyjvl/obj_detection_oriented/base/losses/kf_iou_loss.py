@@ -33,11 +33,12 @@ def xy_wh_r_2_xy_sigma(xywhr):
     return xy, sigma
 
 
-def kfiou_loss(pred, target, mode=None, beta=1 / 9., eps=1e-6):
+def kfiou_loss(pred, target, expand_strides=None, gain=None, mode="linear", beta=1 / 9., eps=1e-6):
     """ 'Kalman filter' IoU loss.
     Args:
         pred (torch.Tensor): Predicted bboxes.
         target (torch.Tensor): Corresponding gt bboxes.
+        expand_strides (torch.Tensor): Each point's expand stride.
         mode (str): The function applied to distance. Defaults to None.
         beta (float): Defaults to 1.0/9.0.
         eps (float): Defaults to 1e-6.
@@ -46,7 +47,7 @@ def kfiou_loss(pred, target, mode=None, beta=1 / 9., eps=1e-6):
         loss (torch.Tensor)
 
     """
-    assert mode in ["linear", "log", "exp"]
+    assert mode in ["linear", "log", "exp", "square"]
     xy_p = pred[:, :2]
     xy_t = target[:, :2]
     _, Sigma_p = xy_wh_r_2_xy_sigma(pred)
@@ -54,6 +55,8 @@ def kfiou_loss(pred, target, mode=None, beta=1 / 9., eps=1e-6):
 
     # Smooth-L1 norm
     diff = torch.abs(xy_p - xy_t)
+    if expand_strides is not None:
+        diff = diff / expand_strides[:, None]
     xy_loss = torch.where(diff < beta, 0.5 * diff * diff / beta,
                           diff - 0.5 * beta).sum(dim=-1)
     Vb_p = 4 * Sigma_p.det().sqrt()
@@ -63,11 +66,16 @@ def kfiou_loss(pred, target, mode=None, beta=1 / 9., eps=1e-6):
     Vb = 4 * Sigma.det().sqrt()
     Vb = torch.where(torch.isnan(Vb), torch.full_like(Vb, 0), Vb)
     KFIoU = Vb / (Vb_p + Vb_t - Vb + eps)
+    if gain is not None:
+        assert KFIoU.shape == gain.shape
+        KFIoU = KFIoU * gain
 
     if mode == 'log':
         kf_loss = -torch.log(KFIoU + eps)
     elif mode == 'exp':
         kf_loss = torch.exp(1 - KFIoU) - 1
+    elif mode == "square":
+        kf_loss = 1 - KFIoU ** 2
     else:
         kf_loss = 1 - KFIoU
 
@@ -78,7 +86,7 @@ def kfiou_loss(pred, target, mode=None, beta=1 / 9., eps=1e-6):
 
 class KFIOULoss(nn.Module):
 
-    def __init__(self, mode="linear",
+    def __init__(self, mode="square",
                  reduction="mean",
                  beta=1 / 9.,
                  eps=1e-6
@@ -89,8 +97,8 @@ class KFIOULoss(nn.Module):
         self.eps = eps
         self.beta = beta
 
-    def forward(self, pred, target):
-        loss = kfiou_loss(pred, target, self.mode, self.beta, self.eps)
+    def forward(self, pred, target, expand_strides=None, gain=None):
+        loss = kfiou_loss(pred, target, expand_strides, gain, self.mode, self.beta, self.eps)
         if self.reduction == "mean":
             loss = loss.mean()
         elif self.reduction == "sum":

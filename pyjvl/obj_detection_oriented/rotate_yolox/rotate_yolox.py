@@ -26,8 +26,10 @@ class RotateYOLOX(RotateDetection):
                  out_channel: int = 256,
                  last_maxpool: bool = True,
                  pretrained: Union[bool, str] = True,
+                 clockwise: bool = False,
                  feature_channels: int = 256,
                  conv_stacks: int = 2,
+                 act: str = "lrelu",
                  box_score_thresh: float = 0.3,
                  box_nms_thresh: float = 0.5,
                  box_detections_per_img: int = 100,
@@ -44,11 +46,14 @@ class RotateYOLOX(RotateDetection):
 
         super().__init__(data_info, backbone, out_indices, out_channel, last_maxpool,
                          pretrained,
+                         clockwise,
                          learning_rate, optimizer, lr_scheduler, metrics)
 
     def build_head(self) -> RotateDetectionHead:
         head_kwargs = {"depthwise": self.hparams.depthwise,
+                       "act": self.hparams.act,
                        "use_l1": self.hparams.use_l1,
+                       "conv_stacks": self.hparams.conv_stacks,
                        "loss_iou_w": self.hparams.loss_iou_w,
                        "loss_cls_w": self.hparams.loss_cls_w,
                        "loss_obj_w": self.hparams.loss_obj_w,
@@ -72,11 +77,14 @@ class RotateYOLOX(RotateDetection):
             for j, (box, label) in enumerate(zip(target['rot_boxes'], target['labels'])):
                 yolo_targets[i, j, 0] = self.label2idx[label]
                 x, y, w, h, r = box
+                r = math.radians(r)
+                if not self.clockwise:
+                    r = -r
                 yolo_targets[i, j, 1] = x
                 yolo_targets[i, j, 2] = y
                 yolo_targets[i, j, 3] = w
                 yolo_targets[i, j, 4] = h
-                yolo_targets[i, j, 5] = math.radians(r)
+                yolo_targets[i, j, 5] = r
         return yolo_targets
 
 

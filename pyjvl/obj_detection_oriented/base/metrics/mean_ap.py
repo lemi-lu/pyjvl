@@ -21,7 +21,8 @@ def compute_iou(
     """Compute IOU between detections and ground-truth."""
 
     from mmcv.ops import box_iou_rotated
-    return box_iou_rotated(torch.stack(det), torch.stack(gt))
+    return box_iou_rotated(torch.stack(det),
+                           torch.stack(gt))
 
 
 class BaseMetricResults(dict):

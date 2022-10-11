@@ -2,18 +2,30 @@
 Copyright (C) 2022 JABIL
 
 '''
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
+import numpy as np
 
-from ..base.losses import RotatedIoULoss
-from ..base.utils import points_in_rot_boxes
+from ..base.losses import RotatedIoULoss, KFIOULoss
 
 __all__ = ["RotateYOLOXHead"]
 
 from pyjvl.obj_detection.core.blocks import BaseConv, DWConv
 from pyjvl.obj_detection_oriented.base.rot_det_head import RotateDetectionHead
+from pyjvl.obj_detection_oriented.base.angle_transform import norm_angle
+from ..base.utils import points_in_rot_boxes
+
+
+def cosine_distance(boxes_a, boxes_b):
+    """
+    Args:
+        boxes_a (torch.FloatTensor): shape of (N, 5), boxes in format of (x, y, w, h, a)
+        boxes_b (torch.FloatTensor): shape of (M, 5), boxes in format of (x, y, w, h, a)
+    """
+    # (N, 1) - (1, M) -> (N, M)
+    diff = boxes_a[:, None, -1] - boxes_b[None, :, -1]
+    return torch.abs(torch.cos(diff * 0.5))
 
 
 class RotateYOLOXHead(RotateDetectionHead):
@@ -44,21 +56,39 @@ class RotateYOLOXHead(RotateDetectionHead):
         super().__init__(box_score_thresh, box_nms_thresh, box_detections_per_img)
 
         self.n_anchors = 1
+        self.in_channels = in_channels
+        self.depthwise = depthwise
+        self.width = width
+        self.act = act
         self.num_classes = num_classes
         self.feature_names = feature_names
         self.strides = featmap_strides
         self.conv_stacks = conv_stacks
         self.use_l1 = use_l1
-        self.decode_in_inference = True  # for deploy, set to False
 
         self.loss_iou_w = loss_iou_w
         self.loss_obj_w = loss_obj_w
         self.loss_cls_w = loss_cls_w
 
+        self.bcewithlog_loss = nn.BCEWithLogitsLoss(reduction="none")
+        self.iou_loss = RotatedIoULoss(reduction="none")
+        self.grids = [torch.zeros(1)] * len(in_channels)
+
+        self.register_buffer("gap", torch.tensor([0., np.pi / 2., -np.pi / 2., np.pi]))
+
+        self.init_modules()
+
+    def init_modules(self):
+        in_channels = self.in_channels
+        depthwise = self.depthwise
+        width = self.width
+        act = self.act
         self.cls_convs = nn.ModuleList()
         self.reg_convs = nn.ModuleList()
+        self.ang_convs = nn.ModuleList()
         self.cls_preds = nn.ModuleList()
         self.reg_preds = nn.ModuleList()
+        self.ang_preds = nn.ModuleList()
         self.obj_preds = nn.ModuleList()
         self.stems = nn.ModuleList()
         Conv = DWConv if depthwise else BaseConv
@@ -99,49 +129,76 @@ class RotateYOLOXHead(RotateDetectionHead):
                     ]
                 )
             )
-            self.cls_preds.append(
-                nn.Conv2d(
-                    in_channels=int(256 * width),
-                    out_channels=self.n_anchors * self.num_classes,
-                    kernel_size=1,
-                    stride=1,
-                    padding=0,
+            self.ang_convs.append(
+                nn.Sequential(
+                    *[
+                        Conv(
+                            in_channels=int(256 * width),
+                            out_channels=int(256 * width),
+                            ksize=3,
+                            stride=1,
+                            act=act,
+                        ) for _ in range(self.conv_stacks)
+                    ]
                 )
             )
+            self.cls_preds.append(
+                nn.Sequential(
+                    nn.Conv2d(
+                        in_channels=int(256 * width),
+                        out_channels=self.n_anchors * self.num_classes,
+                        kernel_size=1,
+                        stride=1,
+                        padding=0,
+                    )
+                )
+
+            )
             self.reg_preds.append(
-                nn.Conv2d(
-                    in_channels=int(256 * width),
-                    out_channels=5,
-                    kernel_size=1,
-                    stride=1,
-                    padding=0,
+                nn.Sequential(
+                    nn.Conv2d(
+                        in_channels=int(256 * width),
+                        out_channels=5,
+                        kernel_size=1,
+                        stride=1,
+                        padding=0,
+                    )
+                )
+            )
+            self.ang_preds.append(
+                nn.Sequential(
+                    nn.Conv2d(
+                        in_channels=int(256 * width) + 1,
+                        out_channels=4,
+                        kernel_size=1,
+                        stride=1,
+                        padding=0,
+                    )
                 )
             )
             self.obj_preds.append(
-                nn.Conv2d(
-                    in_channels=int(256 * width),
-                    out_channels=self.n_anchors * 1,
-                    kernel_size=1,
-                    stride=1,
-                    padding=0,
+                nn.Sequential(
+                    nn.Conv2d(
+                        in_channels=int(256 * width),
+                        out_channels=self.n_anchors * 1,
+                        kernel_size=1,
+                        stride=1,
+                        padding=0,
+                    )
                 )
             )
-
-        self.l1_loss = nn.L1Loss(reduction="none")
-        self.bcewithlog_loss = nn.BCEWithLogitsLoss(reduction="none")
-        self.iou_loss = RotatedIoULoss(reduction="none")
-        self.grids = [torch.zeros(1)] * len(in_channels)
 
     def forward(self, xin):
         xin = [xin[n] for n in self.feature_names]
         outputs = []
 
-        for k, (cls_conv, reg_conv, stride_this_level, x) in enumerate(
-                zip(self.cls_convs, self.reg_convs, self.strides, xin)
+        for k, (cls_conv, reg_conv, ang_conv, stride_this_level, x) in enumerate(
+                zip(self.cls_convs, self.reg_convs, self.ang_convs, self.strides, xin)
         ):
             x = self.stems[k](x)
             cls_x = x
             reg_x = x
+            ang_x = x
 
             cls_feat = cls_conv(cls_x)
             cls_output = self.cls_preds[k](cls_feat)
@@ -150,14 +207,16 @@ class RotateYOLOXHead(RotateDetectionHead):
             reg_output = self.reg_preds[k](reg_feat)
             obj_output = self.obj_preds[k](reg_feat)
 
+            ang_feat = ang_conv(ang_x)
+            ang_output = self.ang_preds[k](torch.cat([ang_feat, reg_output[:, -1:].detach()], dim=1))
+
             output = torch.cat(
-                [reg_output, obj_output, cls_output], 1
+                [ang_output, reg_output, obj_output, cls_output], 1
             )
 
             outputs.append(output)
 
         return outputs
-
     def loss(self, outputs, labels):
         x_shifts = []
         y_shifts = []
@@ -203,7 +262,7 @@ class RotateYOLOXHead(RotateDetectionHead):
         grid = self.grids[k]
 
         batch_size = output.shape[0]
-        n_ch = 6 + self.num_classes
+        n_ch = 10 + self.num_classes
         hsize, wsize = output.shape[-2:]
         if grid.shape[2:4] != output.shape[2:4]:
             yv, xv = torch.meshgrid([torch.arange(hsize), torch.arange(wsize)], indexing='ij')
@@ -215,9 +274,10 @@ class RotateYOLOXHead(RotateDetectionHead):
             batch_size, self.n_anchors * hsize * wsize, -1
         )
         grid = grid.view(1, -1, 2)
-        output[..., :2] = (output[..., :2] + grid) * stride
-        output[..., 2:4] = torch.exp(output[..., 2:4]) * stride
-        output[..., 4:5] = torch.tanh(output[..., 4:5]) * np.pi
+        output[..., 0:4] = F.gumbel_softmax(output[..., 0:4], hard=True, dim=-1) * self.gap[None, None]
+        output[..., 4:6] = (output[..., 4:6] + grid) * stride
+        output[..., 6:8] = torch.exp(output[..., 6:8]) * stride
+        #         output[..., 8:9] = norm_angle(output[..., 8:9])
         return output, grid
 
     def decode_outputs(self, outputs):
@@ -239,12 +299,22 @@ class RotateYOLOXHead(RotateDetectionHead):
 
         grids = torch.cat(grids, dim=1)
         strides = torch.cat(strides, dim=1)
+        outputs[..., 0:4] = F.gumbel_softmax(outputs[..., 0:4], hard=True, dim=-1) * self.gap[None, None]
+        outputs[..., 4:6] = (outputs[..., 4:6] + grids) * strides
+        outputs[..., 6:8] = torch.exp(outputs[..., 6:8]) * strides
+        #         outputs[..., 8:9] = norm_angle(outputs[..., 8:9] )
+        outputs[..., 9:].sigmoid_()
 
-        outputs[..., :2] = (outputs[..., :2] + grids) * strides
-        outputs[..., 2:4] = torch.exp(outputs[..., 2:4]) * strides
-        outputs[..., 4:5] = torch.tanh(outputs[..., 4:5]) * np.pi
-        outputs[..., 5:].sigmoid_()
-        return outputs
+        b, n, c = outputs.shape
+        outputs = outputs.reshape(-1, c)
+        phases = torch.abs(outputs[..., 0:4].sum(dim=-1)).reshape(-1)
+        mask = (torch.abs(phases) > np.pi / 3.) & (torch.abs(phases) < np.pi)
+        # mask = phases == np.pi / 2.
+        outputs[mask, 6:8] = torch.cat([outputs[mask, 7:8], outputs[mask, 6:7]], dim=-1)
+        outputs[..., 8:9] = outputs[..., 8:9] + outputs[..., 0:4].sum(dim=-1, keepdim=True)
+        outputs = outputs.reshape(b, n, c)
+
+        return outputs[..., 4:]
 
     def get_losses(
             self,
@@ -255,9 +325,10 @@ class RotateYOLOXHead(RotateDetectionHead):
             outputs,
             origin_reg_preds,
     ):
-        bbox_preds = outputs[:, :, :5]  # [batch, n_anchors_all, 5]
-        obj_preds = outputs[:, :, 5:6]  # [batch, n_anchors_all, 1]
-        cls_preds = outputs[:, :, 6:]  # [batch, n_anchors_all, n_cls]
+        ang_preds = outputs[:, :, :4]
+        bbox_preds = outputs[:, :, 4:9]  # [batch, n_anchors_all, 5]
+        obj_preds = outputs[:, :, 9:10]  # [batch, n_anchors_all, 1]
+        cls_preds = outputs[:, :, 10:]  # [batch, n_anchors_all, n_cls]
 
         # calculate targets
         nlabel = (labels.sum(dim=2) > 0).sum(dim=1)  # number of objects
@@ -266,13 +337,11 @@ class RotateYOLOXHead(RotateDetectionHead):
         x_shifts = torch.cat(x_shifts, 1)  # [1, n_anchors_all]
         y_shifts = torch.cat(y_shifts, 1)  # [1, n_anchors_all]
         expanded_strides = torch.cat(expanded_strides, 1)
-        if self.use_l1:
-            origin_reg_preds = torch.cat(origin_reg_preds, 1)  # (bsz, -1, 5)
 
+        strides = []
         cls_targets = []
         reg_targets = []
         obj_targets = []
-        l1_targets = []
         fg_masks = []
 
         num_fg = 0.0
@@ -284,7 +353,6 @@ class RotateYOLOXHead(RotateDetectionHead):
             if num_gt == 0:
                 cls_target = outputs.new_zeros((0, self.num_classes))
                 reg_target = outputs.new_zeros((0, 5))
-                l1_target = outputs.new_zeros((0, 5))
                 obj_target = outputs.new_zeros((total_num_anchors, 1))
                 fg_mask = outputs.new_zeros(total_num_anchors).bool()
             else:
@@ -321,68 +389,61 @@ class RotateYOLOXHead(RotateDetectionHead):
                 ) * pred_ious_this_matching.unsqueeze(-1)
                 obj_target = fg_mask.unsqueeze(-1)
                 reg_target = gt_box_per_image[matched_gt_inds]
-                if self.use_l1:
-                    l1_target = self.get_l1_target(
-                        outputs.new_zeros((num_fg_img, 5)),
-                        gt_box_per_image[matched_gt_inds],
-                        expanded_strides[0][fg_mask],
-                        x_shifts=x_shifts[0][fg_mask],
-                        y_shifts=y_shifts[0][fg_mask],
-                    )
 
+            strides.append(expanded_strides[0][fg_mask])
             cls_targets.append(cls_target)
             reg_targets.append(reg_target)
             obj_targets.append(obj_target.float())
             fg_masks.append(fg_mask)
-            if self.use_l1:
-                l1_targets.append(l1_target)
 
+        strides = torch.cat(strides, 0)
         cls_targets = torch.cat(cls_targets, 0)
         reg_targets = torch.cat(reg_targets, 0)
         obj_targets = torch.cat(obj_targets, 0)
         fg_masks = torch.cat(fg_masks, 0)
-        if self.use_l1:
-            l1_targets = torch.cat(l1_targets, 0)
+
+        obj_preds = obj_preds.reshape(-1, 1)
+
+        bbox_preds = bbox_preds.reshape(-1, 5)[fg_masks]
+        ang_preds = ang_preds.reshape(-1, 4)[fg_masks]
 
         num_fg = max(num_fg, 1)
-        loss_iou = (
-                       self.iou_loss(bbox_preds.reshape(-1, 5)[fg_masks], reg_targets)
-                   ).sum() / num_fg
+        if isinstance(self.iou_loss, KFIOULoss):
+            loss_iou = (
+                           self.iou_loss(bbox_preds, reg_targets, strides)
+                       ).sum() / num_fg
+        else:
+            loss_iou = (
+                           self.iou_loss(bbox_preds, reg_targets)
+                       ).sum() / num_fg
+
         loss_obj = (
-                       self.bcewithlog_loss(obj_preds.reshape(-1, 1), obj_targets)
+                       self.bcewithlog_loss(obj_preds, obj_targets)
                    ).sum() / num_fg
         loss_cls = (
                        self.bcewithlog_loss(
                            cls_preds.reshape(-1, self.num_classes)[fg_masks], cls_targets
                        )
                    ).sum() / num_fg
+        loss_angle = torch.abs(ang_preds.sum(dim=-1) + bbox_preds[:, 4].detach() - reg_targets[:, 4])
+
         if self.use_l1:
-            loss_l1 = (
-                          self.l1_loss(origin_reg_preds.view(-1, 5)[fg_masks], l1_targets)
-                      ).sum() / num_fg
+            loss_l1 = loss_angle.sum() / num_fg
         else:
-            loss_l1 = 0.0
+            loss_l1 = loss_angle.sum() / num_fg
 
         reg_weight = self.loss_iou_w
 
-        loss = reg_weight * loss_iou + self.loss_obj_w * loss_obj + self.loss_cls_w * loss_cls + loss_l1
+        loss = reg_weight * loss_iou + self.loss_obj_w * loss_obj + self.loss_cls_w * loss_cls + reg_weight * loss_l1
 
         return (
             loss,
             reg_weight * loss_iou,
             loss_obj,
             loss_cls,
-            loss_l1,
+            reg_weight * loss_l1,
             num_fg / max(num_gts, 1),
         )
-
-    def get_l1_target(self, l1_target, gt, stride, x_shifts, y_shifts, eps=1e-8):
-        l1_target[:, 0] = gt[:, 0] / stride - x_shifts
-        l1_target[:, 1] = gt[:, 1] / stride - y_shifts
-        l1_target[:, 2] = torch.log(gt[:, 2] / stride + eps)
-        l1_target[:, 3] = torch.log(gt[:, 3] / stride + eps)
-        l1_target[:, 4] = torch.atanh(gt[:, 4] / np.pi)
-        return l1_target
 
     @torch.no_grad()
     def get_assignments(
@@ -417,7 +478,21 @@ class RotateYOLOXHead(RotateDetectionHead):
         obj_preds_ = obj_preds[batch_idx][fg_mask]
         num_in_boxes_anchor = box_preds_per_image.shape[0]
 
-        pair_wise_ious = box_iou_rotated(gt_box_per_image, box_preds_per_image)
+        # n_gt = len(gt_box_per_image)
+        # n_pr = len(box_preds_per_image)
+        # gt_box_per_image_repeat = gt_box_per_image.repeat(1, n_pr).reshape(n_gt * n_pr, -1)
+        # box_preds_per_image_repeat = box_preds_per_image.repeat(n_gt, 1)
+        #
+        # pair_wise_ious = diff_iou_rotated_2d(gt_box_per_image_repeat[None],
+        #                                      box_preds_per_image_repeat[None]).reshape(n_gt, n_pr)
+        #
+        # del gt_box_per_image_repeat, box_preds_per_image_repeat
+
+        pair_wise_angs = cosine_distance(gt_box_per_image, box_preds_per_image)
+        pair_wise_ious = box_iou_rotated(gt_box_per_image,
+                                         box_preds_per_image)
+
+        pair_wise_cost = torch.clamp((pair_wise_angs * pair_wise_ious + 0.5), 0, 1)
 
         gt_cls_per_image = (
             F.one_hot(gt_classes.to(torch.int64), self.num_classes)
@@ -425,7 +500,7 @@ class RotateYOLOXHead(RotateDetectionHead):
             .unsqueeze(1)
             .repeat(1, num_in_boxes_anchor, 1)
         )
-        pair_wise_ious_loss = -torch.log(pair_wise_ious + 1e-8)
+        pair_wise_cost_loss = -torch.log(pair_wise_cost + 1e-8)
 
         cls_preds_ = (
                 cls_preds_.float().sigmoid_().unsqueeze(0)
@@ -438,7 +513,7 @@ class RotateYOLOXHead(RotateDetectionHead):
 
         cost = (
                 pair_wise_cls_loss
-                + 3.0 * pair_wise_ious_loss
+                + 3.0 * pair_wise_cost_loss
                 + 100000.0 * (~is_in_boxes_and_center)
         )
 
@@ -447,8 +522,8 @@ class RotateYOLOXHead(RotateDetectionHead):
             gt_matched_classes,
             pred_ious_this_matching,
             matched_gt_inds,
-        ) = self.dynamic_k_matching(cost, pair_wise_ious, gt_classes, num_gt, fg_mask)
-        del pair_wise_cls_loss, cost, pair_wise_ious, pair_wise_ious_loss
+        ) = self.dynamic_k_matching(cost, pair_wise_cost, gt_classes, num_gt, fg_mask)
+        del pair_wise_cls_loss, cost, pair_wise_cost, pair_wise_cost_loss
 
         return (
             gt_matched_classes,
@@ -473,7 +548,8 @@ class RotateYOLOXHead(RotateDetectionHead):
         shifts_per_image = torch.stack([x_shifts_per_image, y_shifts_per_image], dim=-1)  # (A, 2)
         centers_per_image = shifts_per_image + 0.5 * expanded_strides_per_image.unsqueeze(1)  # (A, 2)
 
-        is_in_boxes = points_in_rot_boxes(centers_per_image, gt_box_per_image).permute(1, 0).bool()  # (G, A)
+        is_in_boxes = points_in_rot_boxes(centers_per_image,
+                                          gt_box_per_image).permute(1, 0).bool()  # (G, A)
         is_in_boxes_all = is_in_boxes.sum(dim=0) > 0  # (A, )
         # in fixed center
 
