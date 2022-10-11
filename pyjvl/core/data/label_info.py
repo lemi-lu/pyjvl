@@ -110,6 +110,9 @@ class BaseLabelInfo(dict):
             new[i] = func(new[i])
         return new
 
+    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
+        return self
+
     def get_ground_truth_info(self):
         return self.filter(lambda item: item['score'] is None)
 
@@ -320,7 +323,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
-    def do_imgaug_tfm(self, tfm, img_shape):
+    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
         '''
         tfm: imgaug.augmenters
         img_shape: (H, W, C)
@@ -509,6 +512,23 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         ''' convert to AnomalyLabelInfo
         '''
         raise NotImplementedError
+
+    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
+        '''
+        tfm: imgaug.augmenters
+        img_shape: (H, W, C)
+        '''
+        import imgaug
+        from imgaug.augmentables import Keypoint, KeypointsOnImage
+        info = deepcopy(self)
+        kps = rot_boxes_to_kps(self['rot_boxes'])
+        kps_on_img = KeypointsOnImage([Keypoint(x=kp[0], y=kp[1]) for kp in kps],
+                shape=img_shape)
+        aug_kps_on_img = tfm.augment_keypoints([kps_on_img])[0]
+        aug_kps = [(kp.x, kp.y) for kp in aug_kps_on_img.keypoints]
+        info['rot_boxes'] = kps_to_rot_boxes(aug_kps, img_shape)
+        info = info.filter(lambda item: item['rot_box'] is not None)
+        return info
 
 
 class InstanceSegmLabelInfo(BaseLabelInfo):

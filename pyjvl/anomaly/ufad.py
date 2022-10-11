@@ -240,7 +240,7 @@ class UFAD(GeneralModel):
         batch_rec_diff = self.feature_reconstructer.compute_diff(batch_feature)
         pred_diff = self.feature_diffpredictor.compute_diff(batch_feature, batch_rec_diff)
         pred_diff = pred_diff.reshape(n, h, w)
-        pred_diff = 2 * (torch.sigmoid(0.5 * torch.relu(pred_diff.abs() - self.min_score)) - 0.5)
+        pred_diff = 2 * (torch.sigmoid(torch.relu(pred_diff.abs() - self.min_score)) - 0.5)
         return pred_diff
 
     def training_step(self, batch: Any, batch_idx: int) -> Any:

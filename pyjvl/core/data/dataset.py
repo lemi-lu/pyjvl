@@ -421,6 +421,20 @@ class BaseDataset:
         new_dataset.infos = new_dataset.infos.tfm(remove_miss_and_error)
         return new_dataset
 
+    @classmethod
+    def from_dltps(cls, path_list):
+        ''' import dataset from multi Mvtec deep learning tool project
+        path_list (tuple or list): list of dltp_path
+        '''
+        data = None
+        for path in path_list:
+            _data = cls.from_dltp(path)
+            if data is None:
+                data = _data
+            else:
+                data = data + _data
+        return data
+
     def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
         """
         this function aim at generate the special sqlite dltp database, and export the imgs and infos
@@ -523,7 +537,11 @@ class BaseDataset:
         return (self.train_tensor_tfms, self.val_tensor_tfms)
 
     def _do_imgaug_tfm(self, item, tfm):
-        raise NotImplementedError
+        img_shape = item['img'].shape
+        tfm = tfm.to_deterministic()
+        item['img'] = tfm.augment_images([item['img']])[0]
+        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape)
+        return item
 
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
@@ -690,10 +708,6 @@ class ClassificationDataset(BaseDataset):
             infos.append(label_info)
         return cls(imgs, infos)
 
-    def _do_imgaug_tfm(self, item, tfm):
-        item['img'] = tfm.augment_image(item['img'])
-        return item
-
     def _do_albumentations_tfm(self, item, tfm):
         item['img'] = tfm(image=item['img'])['image']
         return item
@@ -719,15 +733,6 @@ class ObjDetectionDataset(BaseDataset):
         super().__init__(imgs, infos, color_mode)
         self.infos = ObjDetectionLabelInfoList(self.infos)
         self.update_infos_image_size()
-
-    def _do_imgaug_tfm(self, item, tfm):
-        import imgaug
-        import numpy as np
-        img_shape = item['img'].shape
-        tfm = tfm.to_deterministic()
-        item['img'] = tfm.augment_images([item['img']])[0]
-        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape)
-        return item
 
     def _do_albumentations_tfm(self, item, tfm):
         import albumentations as A
@@ -776,9 +781,6 @@ class ObjDetectionOrientedDataset(BaseDataset):
         self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
         self.update_infos_image_size()
 
-    def _do_imgaug_tfm(self, item, tfm):
-        raise NotImplementedError
-
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
@@ -800,9 +802,6 @@ class InstanceSegmDataset(BaseDataset):
         super().__init__(imgs, infos, color_mode)
         self.infos = InstanceSegmLabelInfoList(self.infos)
         self.update_infos_image_size()
-
-    def _do_imgaug_tfm(self, item, tfm):
-        raise NotImplementedError
 
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
@@ -903,17 +902,3 @@ class AnomalyDataset(SemanticSegmDataset):
             infos[i].image_size = get_img_shape(img)
             infos[i] = infos[i].to_anomaly()
         return cls(imgs, infos)
-
-    @classmethod
-    def from_dltps(cls, path_list):
-        ''' import anomaly dataset from multi Mvtec deep learning tool project
-        path_list (tuple or list): list of dltp_path
-        '''
-        data = None
-        for path in dltp_path:
-            _data = cls.from_dltp(path)
-            if data is None:
-                data = _data
-            else:
-                data = data + _data
-        return data

@@ -3,7 +3,8 @@ Copyright (C) 2022 JABIL
 
 '''
 __all__ = ['scale_to_real', 'real_to_scale', 'ltwh_to_xywh', 'xywh_to_ltwh', 'ltwh_to_ltrb', 'ltrb_to_ltwh',
-           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box', 'calc_box_iou', 'calc_rot_box_iou']
+           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box',
+           'rot_boxes_to_kps', 'kps_to_rot_boxes', 'calc_box_iou', 'calc_rot_box_iou']
 
 import numpy as np
 import math
@@ -82,6 +83,54 @@ def polygon_to_rot_box(polygon):
     transform polygon to rot_box
     '''
     raise NotImplementedError
+
+
+def rot_box_to_kps(rot_box):
+    x,y,w,h,r = rot_box
+    rad = math.radians(r)
+    p1x = x + 0.5 * w * math.cos(rad)
+    p1y = y - 0.5 * w * math.sin(rad)
+
+    rad = math.radians(90 - r)
+    p2x = x + 0.5 * h * math.cos(rad)
+    p2y = y + 0.5 * h * math.sin(rad)
+    pts = [(x, y), (p1x, p1y), (p2x, p2y)]
+    return pts
+
+
+def kps_to_rot_box(kps):
+    x,y = kps[0]
+    p1x, p1y = kps[1]
+    w = 2 * math.dist(kps[0], kps[1])
+    h = 2 * math.dist(kps[0], kps[2])
+    rad = -math.atan2(p1y - y, p1x - x)
+    r = math.degrees(rad)
+    return (x, y, w, h, r)
+
+
+def rot_boxes_to_kps(rot_boxes):
+    kps = []
+    for rot_box in rot_boxes:
+        kps += rot_box_to_kps(rot_box)
+    return kps
+
+
+def kps_to_rot_boxes(kps, image_shape):
+    '''
+    out:
+        rot_boxes (list of rot_box): rot_box is None if center point
+                             out of image
+    '''
+    kps = np.array(kps).reshape(-1, 3, 2)
+    rot_boxes = []
+    img_h, img_w = image_shape[:2]
+    for _kps in kps:
+        rot_box = kps_to_rot_box(_kps)
+        x,y = rot_box[:2]
+        if x < 0 or y < 0 or x >= img_w or y >= img_h:
+            rot_box = None
+        rot_boxes.append(rot_box)
+    return rot_boxes
 
 
 def ltwh_to_xywh(box):
