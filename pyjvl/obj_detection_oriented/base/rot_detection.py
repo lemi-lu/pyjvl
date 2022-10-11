@@ -265,7 +265,7 @@ class RotateDetection(GeneralModel):
                 yp_bboxes.append(box)
                 yp_labels.append(classes[int(label)])
                 yp_scores.append(score.item())
-            yp = {'labels': yp_labels, 'boxes': yp_bboxes, 'scores': yp_scores}
+            yp = {'labels': yp_labels, 'rot_boxes': yp_bboxes, 'scores': yp_scores}
             ypred.append(yp)
         return ypred
 
