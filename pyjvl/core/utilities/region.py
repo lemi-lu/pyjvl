@@ -229,12 +229,12 @@ def crop_mask_to_rle(mask, left_top):
     return rle
 
 
-def rle_scale(rle, h_scale_ratio, w_scale_ratio):
+def rle_scale(rle, w_scale_ratio, h_scale_ratio):
     ''' scale rle
     '''
     mask, left_top = rle_to_crop_mask(rle)
     h, w = mask.shape
-    mask = cv2.resize(mask, (int(w * w_scale_ratio), int(h * h_scale_ratio)),
+    mask = cv2.resize(mask, (max(1, int(w * w_scale_ratio)), max(1, int(h * h_scale_ratio))),
                       interpolation=cv2.INTER_NEAREST)
     left, top = left_top
     left = int(left * w_scale_ratio)

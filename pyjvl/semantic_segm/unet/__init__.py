@@ -1,4 +1,4 @@
 """
 Copyright (C) 2022 JABIL
 """
-from .model import DynamicUnet
+from .dynamic_unet import DynamicUnet

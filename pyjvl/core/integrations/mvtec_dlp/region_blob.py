@@ -163,7 +163,7 @@ def _gen_one_filter_condition(blob, var_name):
     # generate sigle filter condition
     blob = _write_str(blob, b'FilterCriterion')
     blob = _write_str(blob, b'UsedLabelClasses')
-    blob = _write_str(blob, b'Contains')
+    blob = _write_str(blob, b'IsEqual')
     blob = _write_nums(blob, 10, np.uint32)
     blob = _write_nums(blob, 0, np.uint8)
     blob = _write_str(blob, var_name)
