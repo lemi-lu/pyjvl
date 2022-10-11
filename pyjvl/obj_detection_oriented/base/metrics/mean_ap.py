@@ -6,7 +6,6 @@ import logging
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import torch
-from mmcv.ops import box_iou_rotated
 from torch import IntTensor, Tensor
 from torchmetrics.metric import Metric
 
@@ -21,6 +20,7 @@ def compute_iou(
 ) -> Tensor:
     """Compute IOU between detections and ground-truth."""
 
+    from mmcv.ops import box_iou_rotated
     return box_iou_rotated(torch.stack(det), torch.stack(gt))
 
 

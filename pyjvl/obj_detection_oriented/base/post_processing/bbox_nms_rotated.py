@@ -3,7 +3,6 @@ Copyright (C) 2022 JABIL
 
 '''
 import torch
-from mmcv.ops import nms_rotated
 
 
 def multiclass_nms_rotated(multi_bboxes,
@@ -31,6 +30,7 @@ def multiclass_nms_rotated(multi_bboxes,
         tuple (dets, labels, indices (optional)): tensors of shape (k, 5), \
         (k), and (k). Dets are boxes with scores. Labels are 0-based.
     """
+    from mmcv.ops import nms_rotated
     num_classes = multi_scores.size(1)
     if multi_bboxes.shape[1] > 5:
         bboxes = multi_bboxes.view(multi_scores.size(0), -1, 5)

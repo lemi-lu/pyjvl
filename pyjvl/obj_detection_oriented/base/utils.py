@@ -3,8 +3,6 @@ Copyright (C) 2022 JABIL
 
 '''
 import torch
-from mmcv.ops import points_in_polygons
-from mmcv.ops.diff_iou_rotated import box2corners
 
 
 def rot_box_area(rot_box):
@@ -25,7 +23,8 @@ def points_in_rot_boxes(points, rot_boxes):
             n means the number of predicted points.
         rot_boxes (torch.Tensor) : rotated boxes with format (x, y, w, h, angle), shape (m, 5)
     """
-
+    from mmcv.ops.diff_iou_rotated import box2corners
+    from mmcv.ops import points_in_polygons
     box_polygons = box2corners(rot_boxes.unsqueeze(0))[0].reshape(-1, 8)
 
     return points_in_polygons(points, box_polygons)

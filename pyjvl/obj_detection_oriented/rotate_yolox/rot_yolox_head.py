@@ -5,7 +5,6 @@ Copyright (C) 2022 JABIL
 import numpy as np
 import torch
 import torch.nn.functional as F
-from mmcv.ops import box_iou_rotated
 from torch import nn
 
 from ..base.losses import RotatedIoULoss
@@ -402,6 +401,7 @@ class RotateYOLOXHead(RotateDetectionHead):
             obj_preds,
             labels,
     ):
+        from mmcv.ops import box_iou_rotated
 
         fg_mask, is_in_boxes_and_center = self.get_in_boxes_info(
             gt_box_per_image,

@@ -2,7 +2,6 @@
 Copyright (C) 2022 JABIL
 
 '''
-from mmcv.ops import diff_iou_rotated_2d
 from torch import nn
 
 
@@ -20,6 +19,7 @@ def rotated_iou_loss(pred, target, mode='log', eps=1e-6):
         eps (float): Eps to avoid log(0).
 
     """
+    from mmcv.ops import diff_iou_rotated_2d
     assert mode in ["linear", "square", "log"]
 
     ious = diff_iou_rotated_2d(pred.unsqueeze(0), target.unsqueeze(0))
