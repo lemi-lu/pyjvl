@@ -166,17 +166,21 @@ def calc_polygon_iou(poly1, poly2):
     return 1
 
 
-def box_to_rle(box):
+def box_to_rle(box, image_size=None):
     ''' convert box to rle
     in:
         box (tuple of int): l, t, r, b
+        image_size (H, W)
     out:
         rle (np.ndarray, np.uint64): (N x 3), eg: [[xs1, xe1, y1], [xs2, xe2, y2], ....]
     '''
     rle = []
-    l, t, r, b = box
-    for y in range(t, b+1):
-        rle.append([l, r+1, y])
+    l, t, r, b = np.uint64(box)
+    if image_size is not None:
+        r = min(r, image_size[1] - 1)
+        b = min(b, image_size[0] - 1)
+    for y in range(t, int(b+1)):
+        rle.append([l, (r+1), y])
     return np.array(rle, dtype=np.uint64).reshape(-1, 3)
 
 
@@ -231,7 +235,7 @@ def rle_scale(rle, h_scale_ratio, w_scale_ratio):
     mask, left_top = rle_to_crop_mask(rle)
     h, w = mask.shape
     mask = cv2.resize(mask, (int(w * w_scale_ratio), int(h * h_scale_ratio)),
-                      interpolation=cv2.INTER_CUBIC)
+                      interpolation=cv2.INTER_NEAREST)
     left, top = left_top
     left = int(left * w_scale_ratio)
     top = int(top * h_scale_ratio)

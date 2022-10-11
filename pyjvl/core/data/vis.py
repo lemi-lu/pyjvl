@@ -123,7 +123,7 @@ def _draw_semanticseg_label_info_on_figure(fig, info, labelset, is_predict):
     text = list(set(info['labels']))
     if is_predict:
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
-    text_color = [pick_color(labelset.index(l)) for l in info['labels']]
+    text_color = [pick_color(labelset.index(l), is_predict) for l in info['labels']]
     x = [fig.x_range.end/2 if is_predict else 0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
     text_data = ColumnDataSource(dict(x=x, y=y, color=text_color, text=text))
@@ -136,9 +136,9 @@ def _draw_semanticseg_label_info_on_figure(fig, info, labelset, is_predict):
             xs.append(_xs)
             xe.append(_xe+1)
             y.append(_y)
-            color.append(pick_color(labelset.index(label)))
+            color.append(pick_color(labelset.index(label), is_predict))
     data = ColumnDataSource(dict(xs=xs, xe=xe, y=y, color=color))
-    line_alpha = 0.2 if is_predict else 0.05
+    line_alpha = 0.1
     fig.hbar(y='y', height=1, left='xs', right='xe', color='color', source=data,
              line_alpha=line_alpha, fill_alpha=0.2)
 

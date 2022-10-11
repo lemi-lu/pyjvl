@@ -282,6 +282,10 @@ class UFAD(GeneralModel):
         amap (numpy.ndarray NxHxW): model outputs
         input_size (Tuple[int, int]]): (H, W)
         img_sizes: List[Tuple(int, int, int)]: list of real image's size
+        rle_tfm (Callable): eg:
+                        def rle_tfm(rle, img_size):
+                            new_rle = rle_scale(rle, 2, 2)
+                            return new_rle
         score_thresh (float):
         border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
                                  1.0 means no weakening
@@ -341,13 +345,28 @@ class UFAD(GeneralModel):
             outputs += outs
         return outputs
 
-    def predict_dataset(self, dataset, bs=1, num_workers=0, **kwargs):
+    def predict_dataset(self, dataset, bs=1, num_workers=0, rle_tfm=None,
+            score_thresh=0.05, border_coef=1.618, border_ratio=0.05):
+        '''
+        dataset (AnomalyDataset)
+        rle_tfm (Callable): eg:
+                        def rle_tfm(rle, img_size):
+                            new_rle = rle_scale(rle, 2, 2)
+                            return new_rle
+        score_thresh (float):
+        border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
+                                 1.0 means no weakening
+        border_ratio (0.05): border_size / image_size
+
+        out: dataset
+        '''
         dataset.clean_predict_infos()
         tmp_dataset = deepcopy(dataset)
         for info in tmp_dataset.infos:
             info.split_type = "val"
         dm = tmp_dataset.to_data_module(bs, num_workers=num_workers)
-        predict_outputs = self._predict_dataloader(dm.val_dataloader(), **kwargs)
+        predict_outputs = self._predict_dataloader(dm.val_dataloader(), rle_tfm=rle_tfm,
+                score_thresh=score_thresh, border_coef=border_coef, border_ratio=border_ratio)
         for i in range(len(dataset.infos)):
             info = dataset.infos[i]
             pred_info = predict_outputs[i]

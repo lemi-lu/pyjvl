@@ -231,7 +231,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
         regions = []
         if labels:
             h, w = self.image_size[:2]
-            regions = [box_to_rle(0, 0, w, h)]
+            regions = [box_to_rle(0, 0, w-1, h-1)]
         info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
         info.split_type = self.split_type
         info.image_size = self.image_size
@@ -374,7 +374,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         regions = []
         for label, box in zip(self['labels'], self['boxes']):
             labels.append('bad')
-            regions.append(box_to_rle(box))
+            regions.append(box_to_rle(box, self.image_size))
 
         info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
         info.split_type = self.split_type
