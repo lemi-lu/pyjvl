@@ -38,6 +38,7 @@ class DefaultDataModule(pl.LightningDataModule):
                  num_background=None,
                  **kwargs):
         super().__init__()
+        dataset.sanity_check()
         self.dataset = deepcopy(dataset)
         self.dataset.infos = self.dataset.infos.get_ground_truth_infos()
         self.bs = bs

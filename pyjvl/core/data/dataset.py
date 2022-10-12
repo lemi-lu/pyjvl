@@ -20,6 +20,7 @@ class BaseDataset:
     instance_segmentation, semantic_segmentation).
     '''
     info_class = BaseLabelInfo
+    infos_class = BaseLabelInfoList
 
     def __init__(self, imgs, infos=None, color_mode=None):
         '''
@@ -49,11 +50,11 @@ class BaseDataset:
 
         if infos is None:
             infos = [None] * len(imgs)
-        self.infos = infos
-
-        assert len(self.imgs) == len(self.infos)
+        self.infos = self.infos_class(infos)
 
         self.color_mode = color_mode
+
+        self.update_infos_image_size()
 
         self.train_numpy_tfms = list()
         self.val_numpy_tfms = list()
@@ -578,6 +579,17 @@ class BaseDataset:
             item = tfm(item)
         return item
 
+    def sanity_check(self):
+        if not len(self.infos) == len(self.imgs):
+            Exception('The number of images and those of labels are inconsistent. Please check the dataset')
+        assert self.color_mode in [None, 'L', 'RGB']
+        # check whether the image path exists
+        if self.imgs and isinstance(self.imgs[0], (str, Path)):
+            for filepath in self.imgs:
+                if not os.path.exists(filepath):
+                    Exception("not exist {filepath}, please check your dataset carefully")
+        self.infos.sanity_check()
+
     @classmethod
     def from_fiftyone(cls, dataset):
         '''
@@ -669,11 +681,7 @@ class ClassificationDataset(BaseDataset):
         dm = data.to_data_module()
     '''
     info_class = ClassificationLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super().__init__(imgs, infos, color_mode)
-        self.infos = ClassificationLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = ClassificationLabelInfoList
 
     @classmethod
     def from_folders(cls, folders, label_level=-1, split_level=None, recurse=True, followlinks=True):
@@ -728,11 +736,7 @@ class ObjDetectionDataset(BaseDataset):
         dm = data.to_data_module()
     '''
     info_class = ObjDetectionLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super().__init__(imgs, infos, color_mode)
-        self.infos = ObjDetectionLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = ObjDetectionLabelInfoList
 
     def _do_albumentations_tfm(self, item, tfm):
         import albumentations as A
@@ -775,11 +779,7 @@ class ObjDetectionOrientedDataset(BaseDataset):
         dm = data.to_data_module()
     '''
     info_class = ObjDetectionOrientedLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super().__init__(imgs, infos, color_mode)
-        self.infos = ObjDetectionOrientedLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = ObjDetectionOrientedLabelInfoList
 
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
@@ -797,11 +797,7 @@ class InstanceSegmDataset(BaseDataset):
         dm = data.to_data_module()
     '''
     info_class = InstanceSegmLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super().__init__(imgs, infos, color_mode)
-        self.infos = InstanceSegmLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = InstanceSegmLabelInfoList
 
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
@@ -819,11 +815,7 @@ class SemanticSegmDataset(BaseDataset):
         dm = data.to_data_module()
     '''
     info_class = SemanticSegmLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super().__init__(imgs, infos, color_mode)
-        self.infos = SemanticSegmLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = SemanticSegmLabelInfoList
 
     def _do_imgaug_tfm(self, item, tfm):
         img_shape = item['img'].shape
@@ -864,11 +856,7 @@ class AnomalyDataset(SemanticSegmDataset):
         dm = data.to_data_module()
     '''
     info_class = AnomalyLabelInfo
-
-    def __init__(self, imgs, infos=None, color_mode=None):
-        super(SemanticSegmDataset, self).__init__(imgs, infos, color_mode)
-        self.infos = AnomalyLabelInfoList(self.infos)
-        self.update_infos_image_size()
+    infos_class = AnomalyLabelInfoList
 
     @classmethod
     def from_dltp(cls, path):

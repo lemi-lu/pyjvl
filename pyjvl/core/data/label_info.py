@@ -5,6 +5,8 @@ Copyright (C) 2022 JABIL
 import random
 from copy import deepcopy
 
+import numpy as np
+
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -149,6 +151,19 @@ class BaseLabelInfo(dict):
 
     def to_anomaly(self):
         raise NotImplementedError
+
+    def sanity_check(self):
+        assert self.split_type in ['train', 'val', 'test']
+        assert type(self.image_size) == tuple
+        assert 'labels' in self
+        assert 'scores' in self
+        assert isinstance(self['labels'], list)
+        assert isinstance(self['scores'], list)
+        number = len(self['labels'])
+        for key, value in self.items():
+            if key != 'labels' and len(value) != number:
+                raise Exception("the number of labels and those of values not match!"
+                                "\nplease check your label info carefully")
 
 
 class ClassificationLabelInfo(BaseLabelInfo):
@@ -384,6 +399,19 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         info.image_size = self.image_size
         return info
 
+    def sanity_check(self):
+        super().sanity_check()
+        assert 'boxes' in self
+        assert isinstance(self['boxes'], list)
+        for box in self['boxes']:
+            assert len(box) == 4
+            assert isinstance(box, list)
+            l, t, r, b = box
+
+            if l < 0 or t < 0 or r < 0 or b < 0 or (r-l) <= 0 or (b-t) <= 0:
+                raise Exception("the position of bounding box is incorrect!"
+                                "\nplease check your box info carefully")
+
 
 class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     '''
@@ -530,6 +558,18 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         info = info.filter(lambda item: item['rot_box'] is not None)
         return info
 
+    def sanity_check(self):
+        super().sanity_check()
+        assert 'rot_boxes' in self
+        assert isinstance(self['rot_boxes'], list)
+        for rot_box in self['rot_boxes']:
+            assert len(rot_box) == 5
+            assert isinstance(rot_box, list)
+            x, y, w, h, r = rot_box
+            if x < 0 or y < 0 or w <= 0 or h <= 0 or r < -180 or r > 180:
+                raise Exception("the position of rotate bounding box is incorrect!"
+                                "\nplease check your rot_box info carefully")
+
 
 class InstanceSegmLabelInfo(BaseLabelInfo):
     '''
@@ -657,6 +697,17 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         info.split_type = self.split_type
         info.image_size = self.image_size
         return info
+
+    def sanity_check(self):
+        super().sanity_check()
+        assert 'polygons' in self
+        assert isinstance(self['polygons'], list)
+        for polygon in self['polygons']:
+            assert isinstance(polygon, np.ndarray)
+            for x, y in polygon:
+                if x < 0 or y < 0:
+                    raise Exception("the position of pixel coordinate is incorrect!"
+                                    "\nplease check your polygon info carefully")
 
 
 class SemanticSegmLabelInfo(BaseLabelInfo):
@@ -840,15 +891,35 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info.image_size = self.image_size
         return info
 
+    def sanity_check(self):
+        super().sanity_check()
+        assert 'regions' in self
+        assert isinstance(self['regions'], list)
+        for regions in self['regions']:
+            assert isinstance(regions, np.ndarray)
+            for xs, xe, y in regions:
+                if xs < 0 or xe < 0 or y < 0:
+                    raise Exception("the position of regions is incorrect!"
+                                    "\nplease check your region info carefully")
+
 
 class AnomalyLabelInfo(SemanticSegmLabelInfo):
     '''
     Anomaly Label info for single image
     '''
-    pass
+    def sanity_check(self):
+        super().sanity_check()
+        for label in self['labels']:
+            if label not in ['background', 'bad']:
+                raise Exception("The label for anomaly detection is incorrect!"
+                                "\nplease check your label info carefully")
 
 
 class BaseLabelInfoList(list):
+    def sanity_check(self):
+        for item in tqdm(self):
+            item.sanity_check()
+
     def merge(self, other):
         assert len(self) == len(other)
         assert self.__class__.__name__ == other.__class__.__name__
