@@ -7,6 +7,7 @@ __all__ = ['scale_to_real', 'real_to_scale', 'ltwh_to_xywh', 'xywh_to_ltwh', 'lt
            'rot_boxes_to_kps', 'kps_to_rot_boxes', 'calc_box_iou', 'calc_rot_box_iou']
 
 import numpy as np
+import cv2
 import math
 
 
@@ -207,5 +208,16 @@ def calc_box_iou(box1, box2):
     return iou
 
 def calc_rot_box_iou(rot_box1, rot_box2):
-    # TODO
-    return 1
+    area1 = rot_box1[2] * rot_box1[3]
+    area2 = rot_box2[2] * rot_box2[3]
+    iou = 0
+    r1 = ((rot_box1[0], rot_box1[1]), (rot_box1[2], rot_box1[3]), rot_box1[4])
+    r2 = ((rot_box2[0], rot_box2[1]), (rot_box2[2], rot_box2[3]), rot_box2[4])
+    int_pts = cv2.rotatedRectangleIntersection(r1, r2)[1]
+    if int_pts is not None:
+        order_pts = cv2.convexHull(int_pts, returnPoints=True)
+        int_area = cv2.contourArea(order_pts)
+        iou = int_area * 1.0 / (area1 + area2 - int_area + 1e-12)
+    else:
+        iou=0
+    return iou

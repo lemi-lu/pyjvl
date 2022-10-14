@@ -3,12 +3,113 @@ Copyright (C) 2022 JABIL
 
 '''
 import numpy as np
+import sklearn
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import laplacian
+from scipy.sparse.linalg import eigs
+from sklearn.metrics import accuracy_score
+from sklearn.metrics import f1_score
+from sklearn.metrics import hamming_loss
+from sklearn.metrics import roc_auc_score
 
-__all__ = ['add_iou_columns', 'EvalMultiClassifications']
+__all__ = ['get_iou_index', 'GlobalMetric', 'EvalMultiClassifications']
 
 
-def add_iou_columns(dataview, report_dataframe):
-    labelset = list(report_dataframe.columns)[:-3]
+class GlobalMetric(object):
+    '''
+    Classification task global index evaluator
+    '''
+    def __init__(self,pred, ground_truth):
+        self.pred = pred
+        self.ground_truth = ground_truth
+ 
+    def accuracy_mean(self,threash=0.5):
+        '''
+        The average of each class of accuracy
+        '''
+        y_pred =self.pred
+        y_true = self.ground_truth
+        y_pred=np.where(y_pred>threash,1,0)
+        accuracy_list = []
+        for i in range(y_true.shape[1]):
+            accuracy=accuracy_score(y_true[:, i],y_pred[:, i])
+            accuracy_list.append(accuracy)
+        accuracy = np.mean(np.array(accuracy_list)).item()
+        return accuracy
+
+    def accuracy_multiclass(self):
+        '''
+        The overall accuracy when only the highest confidence category is taken
+        '''
+        y_pred =self.pred
+        y_true = self.ground_truth     
+        accuracy=accuracy_score(np.argmax(y_pred,1),np.argmax(y_true,1))
+        return accuracy
+
+    def hamming_distance(self,threash=0.5):
+        '''
+        hamming distance
+        '''
+        y_pred =self.pred
+        y_true = self.ground_truth
+        y_pred=np.where(y_pred>threash,1,0)
+        return hamming_loss(y_true,y_pred)
+
+    def AUROC(self):
+        '''
+        AUROC (Area Under the Receiver Operating Characteristic curve)
+        '''
+        y_pred =self.pred
+        y_true = self.ground_truth
+        row, col = y_true.shape
+        temp = []
+        ROC = 0
+        for i in range(col):
+            ROC = roc_auc_score(y_true[:,i], y_pred[:,i], average='micro', sample_weight=None)
+            temp.append(ROC)
+        for i in range(col):
+            ROC += float(temp[i])
+        return ROC/(col+1)
+
+    def macroAUROC(self):
+        '''
+        macroAUROC (Avoid category imbalance)
+        '''
+        y_pred =self.pred
+        y_true = self.ground_truth
+        num_instance, num_class = y_pred.shape
+        count = np.zeros((num_class,1))
+        num_P_instance = np.zeros((num_class,1))
+        num_N_instance = np.zeros((num_class,1))
+        auc = np.zeros((num_class,1))
+        count_valid_label = 0
+        for i in range(num_class): #第i类
+            num_P_instance[i,0] = sum(y_true[:,i] == 1)
+            num_N_instance[i,0] = num_instance - num_P_instance[i,0]
+            if num_P_instance[i,0] == 0 or num_N_instance[i,0] == 0:
+                auc[i,0] = 0
+                count_valid_label = count_valid_label + 1
+            else:
+                temp_P_Outputs = np.zeros((int(num_P_instance[i,0]), num_class))
+                temp_N_Outputs = np.zeros((int(num_N_instance[i,0]), num_class))
+                temp_P_Outputs[:,i] = y_pred[y_true[:,i]==1,i]
+                temp_N_Outputs[:,i] = y_pred[y_true[:,i]==0,i]    
+                for m in range(int(num_P_instance[i,0])):
+                    for n in range(int(num_N_instance[i,0])):
+                        if(temp_P_Outputs[m,i] > temp_N_Outputs[n,i] ):
+                            count[i,0] = count[i,0] + 1
+                        elif(temp_P_Outputs[m,i] == temp_N_Outputs[n,i]):
+                            count[i,0] = count[i,0] + 0.5
+                
+                auc[i,0] = count[i,0]/(num_P_instance[i,0]*num_N_instance[i,0])  
+        macroAUROC = sum(auc)/(num_class-count_valid_label)
+        return macroAUROC.item()
+
+
+def get_iou_index(dataview, report_dataframe):
+    report_dataframe = report_dataframe.T
+    labelset = list(report_dataframe.index)[:-3]
     inter_dict = {}
     union_dict = {}
     inter_sum = 0
@@ -20,7 +121,8 @@ def add_iou_columns(dataview, report_dataframe):
     for sample in dataview:
         mask = sample.ground_truth.mask
         mask_target = sample.predictions.mask
-        for index, item in enumerate(labelset):
+        for index in range(1, len(labelset) + 1):
+            item = labelset[index-1]
             mask_temp = np.zeros_like(mask)
             mask_target_temp = np.zeros_like(mask)
             mask_temp[mask == index] = 1
@@ -37,14 +139,13 @@ def add_iou_columns(dataview, report_dataframe):
     for label in labelset:
         iou_dict[label] = np.sum(np.array(inter_dict[label])) / np.sum(np.array(union_dict[label]))
 
-    iou_array = np.array(list(iou_dict.values())[1:])
+    iou_array = np.array(list(iou_dict.values()))
     support_array = report_dataframe.loc[:, 'support'].to_numpy()[:-3]
     macro_avg = np.mean(iou_array)
-    weighted_avg = np.sum(iou_array * support_array / np.sum(support_array))
-    micro_avg = inter_sum / union_sum
-    iou_column = np.concatenate((iou_array, np.array([macro_avg, weighted_avg, micro_avg])))
-    report_dataframe.insert(loc=3, column='iou', value=iou_column)
-    return report_dataframe
+    weighted_avg = np.sum(iou_array * support_array / (np.sum(support_array)+1e-12))
+    micro_avg = inter_sum / (union_sum + 1e-12)
+    iou_index = np.concatenate((iou_array, np.array([macro_avg, weighted_avg, micro_avg])))
+    return iou_index
 
 
 class EvalMultiClassifications:
@@ -141,19 +242,22 @@ class EvalMultiClassifications:
         ground_truth_array, predictions_array = self.get_class_array()
         precision_list = []
         recall_list = []
+        conf_list = []
         for confidence in range(100):
             confidence = confidence / 100
             TP, FP, FN = self.get_statistic(ground_truth_array, predictions_array, confidence)
             precision, recall, f1 = self.get_pr(TP, FP, FN)
             precision_list.append(precision)
             recall_list.append(recall)
+            conf_list.append([confidence] * len(self.labelset))
         precision_list = np.array(precision_list)
         recall_list = np.array(recall_list)
-        return precision_list, recall_list
+        conf_list = np.array(conf_list)
+        return precision_list, recall_list, conf_list
 
-    def plot_pr_curves(self, classes=None):
+    def plot_pr_curves(self, classes=None, iou_thresh=0.5):
         import plotly.graph_objects as go
-        precision_list, recall_list = self.get_pr_list()
+        precision_list, recall_list, conf_list = self.get_pr_list()
         labelset = self.classes
         if classes is None:
             classes = labelset
@@ -162,7 +266,11 @@ class EvalMultiClassifications:
             cls_index = labelset.index(cls)
             x = recall_list[:, cls_index]
             y = precision_list[:, cls_index]
-            trace = go.Scatter(x=x, y=y, name=cls)
+            AP = self.AP(y, x)
+            customdata = conf_list[:, cls_index]
+            text = np.array([cls] * len(x))
+            hovertemplate = '<b>class: %{text}</b><br>recall: %{x:.3f}<br>precision: %{y:.3f}<br>threshold: %{customdata:.3f}<extra></extra>'
+            trace = go.Scatter(x=x, y=y, name=f'{cls} (AP = {AP})', customdata=customdata, text=text, hovertemplate=hovertemplate)
             fig.add_trace(trace)
         return fig
 
@@ -176,10 +284,10 @@ class EvalMultiClassifications:
             if r_start != r:
                 AP += abs(r - r_start) * p
             r_start = r
-        return AP
+        return round(AP,4)
 
     def mAP(self):
-        precision_list, recall_list = self.get_pr_list()
+        precision_list, recall_list, conf_list = self.get_pr_list()
         ap_list = []
         for i in range(len(self.classes)):
             p_list = precision_list[:, i]

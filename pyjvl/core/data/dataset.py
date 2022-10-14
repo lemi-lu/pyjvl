@@ -635,7 +635,7 @@ class BaseDataset:
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
         return dataset
 
-    def show(self, in_jupyter=False):
+    def show(self, in_jupyter=False, show_chart=False):
         '''
         Displays A fiftyone dataset,
         which is displayed in jupyter if the in_jupyter is True
@@ -645,11 +645,15 @@ class BaseDataset:
         from IPython.display import display
         fiftyone_dataset = self.to_fiftyone()
         show_fiftyone_dataset(fiftyone_dataset, in_jupyter)
-        pd_data = self.infos.to_dataframe()
-        label_set = pd_data['label'].unique().tolist()
         if len(self.infos) == 0:
             raise ValueError('The data set is empty!')
-        plot = get_interactive_tab(label_set, pd_data, self.infos[0].image_size)
+        if show_chart:
+            self.show_interactive_chart()
+
+    def show_interactive_chart(self):
+        pdata = self.infos.to_dataframe()
+        labelset = pdata['label'].unique().tolist()
+        plot = get_interactive_tab(labelset, pdata, self.infos[0].image_size)
         display(plot)
 
     def show_dist(self):
@@ -828,7 +832,7 @@ class SemanticSegmDataset(BaseDataset):
     def _do_albumentations_tfm(self, item, tfm):
         labelset = self.labelset()
         img_h, img_w = item['img'].shape[:2]
-        mask = item['info'].to_mask(labelset, (img_h, img_w))
+        mask = item['info'].to_mask(labelset, (img_h, img_w), offset_predict=True)
         transformed = tfm(image=item['img'], mask=mask)
         item['img'] = transformed['image']
         mask = transformed['mask']
@@ -839,8 +843,10 @@ class SemanticSegmDataset(BaseDataset):
         dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)
         mask_targets = {}
         for index, item in enumerate(self.labelset()):
-            mask_targets[index] = item
+            if index !=0:
+                mask_targets[index] = item
         dataset.default_mask_targets = mask_targets
+        dataset.save()
         return dataset
 
     def eval(self):
@@ -890,3 +896,14 @@ class AnomalyDataset(SemanticSegmDataset):
             infos[i].image_size = get_img_shape(img)
             infos[i] = infos[i].to_anomaly()
         return cls(imgs, infos)
+
+    def to_classification_dataset(self, fix_good_conf=False):
+        imgs = self.imgs
+        infos = self.infos.to_classification()
+        return ClassificationDataset(imgs=imgs, infos=infos)
+
+    def to_semantic_segm_dataset(self):
+        return SemanticSegmDataset(imgs=self.imgs, infos=self.infos)
+
+    def eval(self):
+        return AnomalyEval(self)

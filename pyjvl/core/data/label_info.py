@@ -137,13 +137,24 @@ class BaseLabelInfo(dict):
                 break
         return info
 
-    def to_sample(self, img_path, dataset_info=None):
+    def to_sample(self, img_path, dataset_info=None, add_background=True):
         '''
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
         sample = fo.Sample(img_path)
         sample['tags'].append(self.split_type)
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
+        if add_background:
+            if len(predict_info['labels']) == 0:
+                sample['is_pred_background'] = True
+            else:
+                sample['is_pred_background'] = False
+            if len(ground_truth_info['labels']) == 0:
+                sample['is_ground_truth_background'] = True
+            else:
+                sample['is_ground_truth_background'] = False
         return sample
 
     def get_propertys(self):
@@ -208,7 +219,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
         get fiftyone sample from info and img_path
         '''
         import fiftyone as fo
-        sample = super().to_sample(img_path, dataset_info)
+        sample = super().to_sample(img_path, dataset_info, add_background=False)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
         labelset = dataset_info.labelset
@@ -313,6 +324,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
+        labelset = dataset_info.labelset
         sample['ground_truth'] = fo.Detections(detections=[fo.Detection(label=label, index=index,
                                                                         bounding_box=real_to_scale(ltrb_to_ltwh(box),
                                                                                                    img_shape=self.image_size))
@@ -470,6 +482,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
+        labelset = dataset_info.labelset
         sample['ground_truth'] = fo.Polylines(polylines=[
             fo.Polyline(label=label, index=index, closed=True, filled=True,
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
@@ -616,6 +629,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
+        labelset = dataset_info.labelset
         sample['ground_truth'] = fo.Polylines(
             polylines=[fo.Polyline(label=label, closed=True, filled=True,
                                    points=[real_to_scale(polygon, img_shape=self.image_size)]) for
@@ -722,9 +736,9 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
                   (Width=6)
                    012345      region is: xs, xe, y
                    ------               [ |   |   |
-                 0|   ** | ------------> [3,  4,  0],
-      (Height=4) 1| ***  | ------------> [1,  3,  1],
-                 2|***   | ------------> [0,  2,  2]
+                 0|   **  | ------------> [3,  4,  0],
+          (Height=4) 1| ***   | ------------> [1,  3,  1],
+                 2|***    | ------------> [0,  2,  2]
                  3|      |
                    ------               ]
 
@@ -765,15 +779,19 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         sample = super().to_sample(img_path, dataset_info)
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
-
-        mask = ground_truth_info.to_mask(dataset_info.labelset)
+        labelset = dataset_info.labelset
+        if len(predict_info['scores']) == 0:
+            sample['conf'] = 0
+        else:
+            sample['conf'] = np.max(np.array(predict_info['scores'])).item()
+        ground_truth_mask = ground_truth_info.to_mask(dataset_info.labelset)
         sample['labels'] = self['labels']
-        sample['ground_truth'] = fo.Segmentation(mask=mask)
-        mask = predict_info.to_mask(dataset_info.labelset)
-        sample["predictions"] = fo.Segmentation(mask=mask)
+        sample['ground_truth'] = fo.Segmentation(mask=ground_truth_mask)
+        predict_mask = predict_info.to_mask(dataset_info.labelset)
+        sample["predictions"] = fo.Segmentation(mask=predict_mask)
         return sample
 
-    def to_mask(self, labelset, mask_size=None):
+    def to_mask(self, labelset, mask_size=None, offset_predict=False):
         '''
         get mask from info and dataset_info
 
@@ -787,7 +805,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             temp_mask = rle_to_mask(region, mask_size)
             reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
             index = reverse_mask_targets[label]
-            if score is not None:
+            if offset_predict and score is not None:
                 index = index << 8
             mask[temp_mask != 0] |= index
         return mask
@@ -848,7 +866,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         '''
         from imgaug.augmentables.segmaps import SegmentationMapsOnImage
         img_h, img_w = img_shape[:2]
-        mask = self.to_mask(labelset, (img_h, img_w))
+        mask = self.to_mask(labelset, (img_h, img_w), offset_predict=True)
         segmap = SegmentationMapsOnImage(mask, shape=mask.shape)
         segmap_aug = tfm(segmentation_maps=segmap)
         mask = segmap_aug.get_arr()
@@ -907,12 +925,35 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
     '''
     Anomaly Label info for single image
     '''
+
     def sanity_check(self):
         super().sanity_check()
         for label in self['labels']:
             if label not in ['background', 'bad']:
                 raise Exception("The label for anomaly detection is incorrect!"
                                 "\nplease check your label info carefully")
+
+    def to_classification(self, fix_good_conf=False):
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
+        if len(ground_truth_info['labels']) == 0:
+            ground_truth = 'good'
+        else:
+            ground_truth = 'bad'
+        bad_conf = 0
+        if 'bad' in predict_info['labels']:
+            bad_conf = round(np.max(np.array(predict_info['scores'])).item(),3)
+        if bad_conf != 0:
+            good_conf = 0
+        else:
+            good_conf = 1
+        if fix_good_conf:
+            class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, good_conf, bad_conf]})
+        else:
+            class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, 1-bad_conf, bad_conf]})
+        class_info.split_type = self.split_type
+        return class_info
+
 
 
 class BaseLabelInfoList(list):
@@ -1218,3 +1259,12 @@ class AnomalyLabelInfoList(SemanticSegmLabelInfoList):
     '''
     def __init__(self, info_list):
         super(SemanticSegmLabelInfoList, self).__init__([AnomalyLabelInfo(info) for info in info_list])
+
+    def to_classification(self, fix_good_conf=False):
+        ''' convert to ClassificationLabelInfos
+        '''
+        infos = []
+        for info in self:
+            class_info = info.to_classification(fix_good_conf=fix_good_conf)
+            infos.append(class_info)
+        return ClassificationLabelInfoList(infos)

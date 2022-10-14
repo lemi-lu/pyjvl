@@ -60,7 +60,7 @@ def polygon_to_mask(poly):
     _, _, r, b = polygon_to_bbox(poly)
     mask = Image.new('L', (int(r + 1), int(b + 1)), 0)
     mask_draw = ImageDraw.Draw(mask)
-    mask_draw.polygon(poly.flatten().tolist(), outline=255, fill=255, width=1)
+    mask_draw.polygon(poly.flatten().tolist(), outline=255, fill=255)
     return np.array(mask)
 
 
@@ -162,8 +162,13 @@ def polygon_to_bbox(poly):
 
 
 def calc_polygon_iou(poly1, poly2):
-    # TODO
-    return 1
+    from shapely.geometry import Polygon
+    polygon1 = Polygon(poly1)
+    polygon2 = Polygon(poly2)
+    intersect = polygon1.intersection(polygon2).area
+    union = polygon1.union(polygon2).area
+    iou = intersect / (union+1e-12)
+    return iou
 
 
 def box_to_rle(box, image_size=None):

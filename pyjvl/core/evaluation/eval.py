@@ -4,9 +4,10 @@ Copyright (C) 2022 JABIL
 '''
 
 __all__ = ['SingleClassificationEval', 'MultiClassificationEval', 'ObjDetectionEval', 'ObjDetectionOrientedEval',
-           'InstanceSegmEval', 'SemanticSegmEval']
+           'InstanceSegmEval', 'SemanticSegmEval', 'AnomalyEval']
 
 from .utils import *
+from .ui import *
 import pandas as pd
 import numpy as np
 from copy import deepcopy
@@ -14,7 +15,7 @@ import os
 
 
 class BaseEval:
-    def __init__(self, dataset):
+    def __init__(self, dataset, show=True, show_chart=False):
         from ..integrations.fiftyone.utils import get_session
         if_predict = False
         for info in dataset.infos:
@@ -26,10 +27,15 @@ class BaseEval:
             raise ValueError('The predict information does not exist. Perform the predict first!')
         self.dataset = dataset
         self.session = get_session()
-        dataset.show()
+        if show:
+            dataset.show(show_chart=show_chart)
+            self.fiftyone_dataset = self.session.dataset
+        else:
+            self.fiftyone_dataset = self.dataset.to_fiftyone()
         labelset = deepcopy(dataset.labelset())
         if 'background' in labelset:
             labelset.remove('background')
+        self.show = show
         self.labelset = labelset
         self.results = None
         self.iou = None
@@ -76,7 +82,7 @@ class BaseEval:
         '''
         from fiftyone import ViewField as FF
         fields = self._get_field_list(fields)
-        dataset_view = self.session.dataset.match_tags(fields)
+        dataset_view = self.fiftyone_dataset.match_tags(fields)
         if confidence is not None:
             dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence, only_matches=False)
         self.dataset_view = dataset_view
@@ -85,10 +91,12 @@ class BaseEval:
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         raise NotImplementedError
 
-    def _eval(self, fields='test', confidence=None, iou=0.5, compute_map=False):
+    def _eval(self, fields=['test', 'val'], confidence=None, iou=0.5, compute_map=False):
         '''
         get eval result
         '''
+        if confidence is None:
+            confidence = self.get_confidence()
         fields = self._get_field_list(fields)
         eval_again = False
         if set(fields) != self.fields:
@@ -110,8 +118,14 @@ class BaseEval:
             self.compute_map = compute_map
             self.confidence = confidence
             self.fields = set(fields)
+    
+    def get_confidence(self):
+        return 0.5
 
-    def get_table_result(self, fields='test', confidence=0.5, iou=0.5, classes=None):
+    def get_total_result(self, confidence=None):
+        raise NotImplementedError
+
+    def get_table_result(self, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
         '''
         show_table_rusult from result
         '''
@@ -123,13 +137,41 @@ class BaseEval:
                 if key in self.labelset and key in classes or key not in self.labelset:
                     new_report[key] = report[key]
             report = new_report
+        if 'accuracy' in report.keys():
+            del report['accuracy']
         pd_data = pd.DataFrame.from_dict(report).round(2)
-        self.session.view = self.dataset_view
+        if self.show:
+            self.session.view = self.dataset_view
         return pd_data
 
-    def get_over_miss_result(self, fields=['test', 'val'], confidence=0.5, iou=0.5, level='image_level'):
+    def show_table_result(self, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
+        pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
+        display(pd_data)
+
+    def _get_miss_over_tab(self, count_list, miss, over, true):
+        count_list = np.array(count_list)
+        count_array = np.zeros_like(count_list)
+        count_array[count_list==0] = 1
+        Good = np.sum(count_array).item()
+        Bad = len(count_array) - Good
+
+        result_pd = pd.DataFrame(columns = ['Good','Bad','Miss', 'Over' ,'OK', 'Total'], index = ['Count', 'Real ratio(%)','Total ratio(%)'])
+        total = Good + Bad + 1e-12
+        result_pd.loc['Count'] = [Good, Bad, miss, over, true, Good + Bad]
+        result_pd.loc['Real ratio(%)'] = [1, 1, miss / (Bad + 1e-12), over / (Good + 1e-12), true / total, 1]
+        result_pd.loc['Total ratio(%)'] = [Good / total, Bad / total, miss / total, over / total, true / total, 1]
+
+        result_pd.loc['Real ratio(%)',:] = result_pd.loc['Real ratio(%)',:].map(lambda x:format(x,'.2%'))
+        result_pd.loc['Total ratio(%)',:] = result_pd.loc['Total ratio(%)',:].map(lambda x:format(x,'.2%'))
+        result_pd.loc['Real ratio(%)',['Good', 'Bad', 'OK', 'Total']] = ''
+        pd_with_style = result_pd.style.highlight_between(subset=['Miss', 'Over'])
+        return pd_with_style
+
+    def get_over_miss_result(self, fields=['test', 'val'], confidence=None, iou=0.5, level='image_level'):
         from pyjvl.core.utilities.box import calc_box_iou, calc_rot_box_iou
         from pyjvl.core.utilities.region import calc_polygon_iou
+        if confidence is None:
+            confidence = self.get_confidence()
         if self.dataset.__class__.__name__ == 'ObjDetectionDataset':
             calc_iou = calc_box_iou
         elif self.dataset.__class__.__name__ == 'ObjDetectionOrientedDataset':
@@ -240,200 +282,30 @@ class BaseEval:
                 if not if_miss and not if_over:
                     true += 1
 
-        count_list = np.array(count_list)
-        count_array = np.zeros_like(count_list)
-        count_array[count_list==0] = 1
-        Good = np.sum(count_array).item()
-        Bad = len(count_array) - Good
-
-        result_pd = pd.DataFrame(columns = ['Good','Bad','Miss', 'Over' ,'OK', 'Total'], index = ['Count', 'Real ratio(%)','Total ratio(%)'])
-        total = Good + Bad + 1e-12
-        result_pd.loc['Count'] = [Good, Bad, miss, over, true, Good + Bad]
-        result_pd.loc['Real ratio(%)'] = [1, 1, miss / (Bad + 1e-12), over / (Good + 1e-12), true / total, 1]
-        result_pd.loc['Total ratio(%)'] = [Good / total, Bad / total, miss / total, over / total, true / total, 1]
-        
-        result_pd.loc['Real ratio(%)',:] = result_pd.loc['Real ratio(%)',:].map(lambda x:format(x,'.2%'))
-        result_pd.loc['Total ratio(%)',:] = result_pd.loc['Total ratio(%)',:].map(lambda x:format(x,'.2%'))
-        result_pd.loc['Real ratio(%)',['Good', 'Bad', 'OK', 'Total']] = ''
-        pd_with_style = result_pd.style.highlight_between(subset=['Miss', 'Over'])
+        pd_with_style = self._get_miss_over_tab(count_list, miss, over, true)
         return pd_with_style
 
     def show_over_miss_result(self):
-        import ipywidgets as widgets
-        from ipywidgets import interact, interactive, VBox, HBox, Layout
-        import pandas as pd
+        UI = OverMissResultUI(self)
+        return UI.show_over_miss_result()
 
-        pd.set_option("display.max_columns", 100)
-
-        def get_confidence_tab():
-            confidence_tab = pd.DataFrame(confidence_dict, index=['confidence'])
-            display(setup_ui(confidence_tab))
-
-        def get_slider(name, value=0.5, min_max=(0,1)):
-            slider = widgets.FloatSlider(
-            value=value,
-            min=min_max[0],
-            max=min_max[1],
-            step=0.01,
-            description=name,
-            disabled=False,
-            continuous_update=False,
-            orientation='horizontal',
-            readout=True,
-            readout_format='.2f',
-            )
-            return slider
-
-        def setup_ui(tab):
-            out = widgets.Output()
-            with out:
-                display(tab)
-            return out
-
-        def change_split(x):
-            global fields
-            if x['name'] == 'label':
-                if x['new'] != 'Val and Test':
-                    fields =  x['new'].lower()
-                else:
-                    fields = ['test', 'val']
-                tab_show.update()
-
-        def change_level(x):
-            global level
-            if x['name'] == 'label':
-                if x['new'] == 'image level':
-                    level = 'image_level'
-                elif x['new'] == 'count level':
-                    level = 'obj_count'
-                else:
-                    level = 'obj_iou'
-                tab_show.update()
-
-        def change_label(x):
-            display(widgets_list[label_set.index(x)])
-
-        def change_iou(x):
-            global iou
-            if x['name'] == 'value':
-                iou = total_iou_widget.value
-                tab_show.update()
-
-        def change_tab():
-            tab = self.get_over_miss_result(fields, confidence = confidence_dict, iou = iou, level=level)
-            tab = setup_ui(tab)
-            display(tab)
-
-        def change_confidence(x):
-            if x['name'] == '_property_lock' and len(x['new'])!=0:
-                name = x['owner'].description
-                confidence_dict[name] = x['new']['value']
-                tab_show.update()
-                confidence_tab_show.update()
-
-        def add_conf(x):
-            for label in confidence_dict.keys():
-                new_value = min(confidence_dict[label] + total_confidence_widget.value, 1)
-                widgets_list[label_set.index(label)].value = new_value
-                confidence_dict[label] = new_value
-            tab_show.update()
-            confidence_tab_show.update()
-            
-        def sub_conf(x):
-            for label in confidence_dict.keys():
-                new_value = max(confidence_dict[label] - total_confidence_widget.value, 0)
-                widgets_list[label_set.index(label)].value = new_value
-                confidence_dict[label] = new_value
-            tab_show.update()
-            confidence_tab_show.update()
-
-        global widgets_list
-        global confidence_dict
-        global label_set
-        global iou
-        global fields
-        global level
-
-        confidence_dict = self.get_conf_dict()
-        label_set = self.labelset
-        iou = 0.5
-        fields = ['test']
-        level = 'image_level'
-
-        widgets_list = []
-        for label in label_set:
-            temp = get_slider(label, confidence_dict[label])
-            temp.observe(change_confidence)
-            widgets_list.append(temp)
-
-        split_selector = widgets.ToggleButtons(
-            options=['Train', 'Val', 'Test', 'Val and Test'],
-            description='split_type:',
-            value = 'Test',
-            disabled=False,
-            button_style='', # 'success', 'info', 'warning', 'danger' or ''
-        )
-
-        level_selector = widgets.ToggleButtons(
-            options=['image level', 'count level', 'iou level'],
-            value = 'image level',
-            description='level:',
-            disabled=False,
-            button_style='', # 'success', 'info', 'warning', 'danger' or ''
-        )
-        
-        add_button = widgets.Button(
-            description='+',
-            disabled=False,
-            button_style='', # 'success', 'info', 'warning', 'danger' or ''
-            tooltip='add score',
-            layout=Layout(height='auto', width='60px'),
-        )
-
-        subtract_button = widgets.Button(
-            description='-',
-            disabled=False,
-            button_style='', # 'success', 'info', 'warning', 'danger' or ''
-            tooltip='subtract score',
-            layout=Layout(height='auto', width='60px'),
-        )
-        
-        split_selector.style.button_width = '92px'
-        level_selector.style.button_width = '124px'
-        
-        total_confidence_widget = get_slider('scale', value = 0.01, min_max=(0,0.1))
-        total_iou_widget = get_slider('iou')
-        tab_show = interactive(change_tab)
-        confidence_tab_show = interactive(get_confidence_tab)
-
-        total_iou_widget.observe(change_iou)
-        dropdown = widgets.Dropdown(options=self.labelset)
-        dropdown_interact = interactive(change_label, x = dropdown)
-        split_selector.observe(change_split)
-        level_selector.observe(change_level)
-        add_button.on_click(add_conf)
-        subtract_button.on_click(sub_conf)
-
-        part1 = HBox([total_confidence_widget, add_button, subtract_button])
-        part2 = VBox([split_selector, level_selector, total_iou_widget, part1, dropdown_interact])
-        part3 = HBox([part2, tab_show])
-        return VBox([confidence_tab_show, part3])
-
-    def show_confusion_matrix(self, fields='test', confidence=0.5, iou=0.5, classes=None):
+    def show_confusion_matrix(self, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
         '''
         show confusion_matrix from result
         '''
         self._eval(fields, confidence, iou)
-        self.session.view = self.dataset_view
+        if self.show:
+            self.session.view = self.dataset_view
         plot = self.results.plot_confusion_matrix(classes)
         plot.show()
-        self.session.plots.attach(plot)
+        if self.show:
+            self.session.plots.attach(plot)
 
     def get_conf_dict(self):
         plot = self.show_pr_curve(fields=['test', 'val'], classes=None, iou=0.5, show_mAP=False)
         return self.conf_dict
 
-    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True):
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
         '''
         show pr_curve from result
         '''
@@ -454,9 +326,15 @@ class BaseEval:
         conf_dict = {}
         if len(classes) != 0:
             self._eval(fields, iou=iou, compute_map=True)
-            plot = self.results.plot_pr_curves(classes=classes, iou_thresh=iou)
+            if results is None:
+                results = self.results
+            plot = results.plot_pr_curves(classes=classes, iou_thresh=iou)
             AP_list = []
-            for data in plot._figure.to_dict()['data']:
+            if hasattr(plot, '_figure'):
+                datas = plot._figure.to_dict()['data']
+            else:
+                datas = plot.to_dict()['data']
+            for data in datas:
                 name = data['name']
                 match = re.match('.*\(AP = (.*)\)',name)
                 AP = float(match.group(1))
@@ -472,7 +350,8 @@ class BaseEval:
                 print('mAP:', np.mean(AP_list))
         else:
             plot = None
-        self.session.view = self.dataset_view
+        if self.show:
+            self.session.view = self.dataset_view
         for label in self.labelset:
             if label not in conf_dict.keys():
                 conf_dict[label] = 0.5
@@ -491,13 +370,15 @@ class BaseEval:
             if self.session.view is None:
                 raise ValueError('No views are selected')
 
-    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
         predict_infos = self.dataset.infos.get_predict_infos()
         if on_select:
+            if not self.show:
+                raise ValueError('not show dataset!')
             results = self._get_eval_result(self.session.view, iou, False)
             self.results = None
             iterators = self.session.view
@@ -547,8 +428,8 @@ class BaseEval:
 
 
 class SingleClassificationEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_classifications("predictions",
@@ -558,17 +439,59 @@ class SingleClassificationEval(BaseEval):
                                                         classes=self.labelset, )
         return results
 
-    def get_table_result(self, fields='test', confidence=None, iou=0.5):
-        '''
-        show_table_rusult from result
-        '''
-        pd_data = super().get_table_result(fields=fields, confidence=confidence).T
-        pd_data.loc['accuracy', 'precision'] = ''
-        pd_data.loc['accuracy', 'recall'] = ''
-        pd_data.loc['accuracy', 'support'] = pd_data.loc['macro avg', 'support']
-        return pd_data.T.round(2)
+    def _get_metric(self, fields=['test', 'val']):
+        fields = self._get_field_list(fields)
+        pred_list = []
+        ground_truth_list = []
+        for info in self.dataset.infos:
+            if info.split_type not in fields:
+                continue
+            pred = [0] * len(self.labelset)
+            ground_truth = [0] * len(self.labelset)
+            for label, score in zip(info['labels'], info['scores']):
+                label_index = self.labelset.index(label)
+                if score is None:
+                    ground_truth[label_index] = 1
+                else:
+                    pred[label_index] = score
+            pred_list.append(pred)
+            ground_truth_list.append(ground_truth)
+        if len(ground_truth_list) == 0 or len(ground_truth_list) != len(pred_list):
+            raise ValueError(f'No data find in {fields}!')
+        pred_array = np.array(pred_list)
+        ground_truth_array = np.array(ground_truth_list)
+        metric = GlobalMetric(pred_array, ground_truth_array)
+        return metric
 
-    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True):
+    def get_total_result(self, fields=['test', 'val'], confidence=None):
+        if confidence is None:
+            confidence = self.get_confidence()
+        metric = self._get_metric(fields=fields)
+        accuracy = metric.accuracy_mean(confidence)
+        accuracy_multiclass = metric.accuracy_multiclass()
+        hamming_distance = metric.hamming_distance(confidence)
+        AUROC = metric.AUROC()
+        macroAUROC = metric.AUROC()
+        pd_data = pd.DataFrame(columns=['Accuracy', 'Hamming_distance', 'AUROC', 'macroAUROC'])
+        pd_data.loc['indicators'] = [accuracy_multiclass, hamming_distance, AUROC, macroAUROC]
+        pd_data = pd_data.round(3)
+        return pd_data
+
+    def show_table_result(self, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
+        print('class level result:')
+        pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
+        display(pd_data)
+        print('total result:')
+        total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
+        display(total_pd_data)
+
+    def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
+        '''
+        show confusion_matrix from result
+        '''
+        super().show_confusion_matrix(fields=fields, confidence=None, classes=classes)
+
+    def show_pr_curve(self, fields=['test', 'val'], classes=None, iou=0.5, show_mAP=True, results=None):
         '''
         show pr_curve from result
         '''
@@ -582,23 +505,72 @@ class SingleClassificationEval(BaseEval):
                                            method="simple",
                                            classes=self.dataset.labelset(),
                                            )
-        if show_mAP:
-            print('mAP:', results.mAP())
-        plot = results.plot_pr_curves(classes=classes, iou_thresh=0.5)
-        plot.show()
+        plot = super().show_pr_curve(fields=fields, classes=classes, iou=iou, show_mAP=show_mAP, results=results)
+        return plot
 
-    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+    def get_over_miss_result(self, fields=['test', 'val'], confidence=None):
+        if 'OK' not in self.labelset and 'good' not in self.labelset:
+            raise ValueError('not find OK or good in labelset!')
+        fields = self._get_field_list(fields)
+        if confidence is None:
+            confidence = self.get_confidence()
+        if type(confidence) == float:
+            label_dict = {}
+            for i in self.dataset.infos.labelset():
+                label_dict[i] = confidence
+        else:
+            label_dict = confidence
+            for i in self.dataset.infos.labelset():
+                if i not in label_dict.keys():
+                    label_dict[i] = 0.5
+
+        over, miss, true = 0, 0, 0
+        count_list = []
+        for info in self.dataset.infos:
+            if info.split_type in fields:
+                gt_info = info.get_ground_truth_info()
+                pred_info = info.get_predict_info()
+                if gt_info['labels'][0] not in ['OK', 'good']:
+                    gt = 'NG'
+                    count_list.append(1)
+                else:
+                    gt = 'OK'
+                    count_list.append(0)
+                pred = 'OK'
+                for pred_label, pred_conf in zip(pred_info['labels'], pred_info['scores']):
+                    if pred_conf <= label_dict[pred_label] and pred_label in ['good', 'OK']:
+                        pred = 'NG'
+                    if pred_conf >= label_dict[pred_label] and pred_label not in ['good', 'OK']:
+                        pred = 'NG'
+                if gt == 'NG' and pred == 'OK':
+                    miss += 1
+                if gt == 'OK' and pred == 'NG':
+                    over += 1
+                if gt == pred:
+                    true += 1
+        pd_with_style = self._get_miss_over_tab(count_list, miss, over, true)
+        return pd_with_style
+
+    def show_over_miss_result(self):
+        UI = SingleClassificationOverMissResultUI(self)
+        return UI.show_over_miss_result()
+
+    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
         self._check(dltp.path, on_select)
+        if confidence is None:
+            confidence = self.get_confidence()
         new_imgs = []
         new_infos = []
         if on_select:
+            if not self.show:
+                raise ValueError('not show dataset!')
             for sample in self.session.view:
                 info = self.dataset.infos[sample.index]
                 new_imgs.append(sample.filepath)
                 new_infos.append(info)
         else:
             self._eval('all', confidence=confidence, iou=iou, compute_map=False)
-            for sample in self.session.dataset:
+            for sample in self.fiftyone_dataset:
                 if sample.eval is not None and not sample.eval:
                     info = self.dataset.infos[sample.index]
                     new_imgs.append(sample.filepath)
@@ -608,8 +580,8 @@ class SingleClassificationEval(BaseEval):
 
 
 class MultiClassificationEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = EvalMultiClassifications(dataset_view, 'predictions',
@@ -620,16 +592,26 @@ class MultiClassificationEval(BaseEval):
                                            )
         return results
 
-    def show_confusion_matrix(self, fields='test', confidence=0.5, iou=0.5):
+    def show_confusion_matrix(self, fields=['test', 'val'], confidence=None, iou=0.5):
         raise KeyError('Multi classification not support confusion_matrix')
 
-    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+    def get_over_miss_result(self, fields=['test', 'val'], confidence=None, iou=0.5, level='image_level'):
+        raise NotImplementedError
+
+    def show_over_miss_result(self):
+        raise NotImplementedError
+
+    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
         self._check(dltp.path, on_select)
+        if confidence is None:
+            confidence = self.get_confidence()
         new_imgs = []
         new_infos = []
         ground_truth_infos = self.dataset.infos.get_ground_truth_infos()
         predict_infos = self.dataset.infos.get_predict_infos()
         if on_select:
+            if not self.show:
+                raise ValueError('not show dataset!')
             for sample in self.session.view:
                 info = self.dataset.infos[sample.index]
                 new_imgs.append(sample.filepath)
@@ -656,8 +638,8 @@ class MultiClassificationEval(BaseEval):
 
 
 class ObjDetectionEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -670,8 +652,8 @@ class ObjDetectionEval(BaseEval):
 
 
 class ObjDetectionOrientedEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -684,8 +666,8 @@ class ObjDetectionOrientedEval(BaseEval):
 
 
 class InstanceSegmEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -698,15 +680,19 @@ class InstanceSegmEval(BaseEval):
 
 
 class SemanticSegmEval(BaseEval):
-    def __init__(self, dataset):
-        super().__init__(dataset)
+    def __init__(self, dataset, show=True, show_chart=False):
+        super().__init__(dataset, show=show, show_chart=show_chart)
+
+    def get_confidence(self):
+        return None
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
+        mask_targets = deepcopy(self.fiftyone_dataset.default_mask_targets)
+        mask_targets[0] = 'background'
         results = dataset_view.evaluate_segmentations(
             "predictions",
             gt_field="ground_truth",
-            eval_key="eval_simple",
-            mask_targets=self.session.dataset.default_mask_targets
+            mask_targets=mask_targets
         )
         for sample in dataset_view:
             mask = sample.ground_truth.mask
@@ -728,7 +714,7 @@ class SemanticSegmEval(BaseEval):
                 inter = np.sum(inter)
                 inter_sum += inter
                 union_sum += union
-            iou = (inter_sum + 1e-8) / (union_sum + 1e-8)
+            iou = round((inter_sum + 1e-8) / (union_sum + 1e-8), 3)
             for label in self.dataset.labelset():
                 if label != 'background':
                     sample[f'{label}_area'] = target_area[label]
@@ -736,36 +722,52 @@ class SemanticSegmEval(BaseEval):
             sample.save()
         return results
 
-    def get_table_result(self, fields='test', confidence=None, iou=0.5):
+    def show_table_result(self, fields='test'):
         '''
         show_table_rusult from result
         '''
         fields = self._get_field_list(fields)
-        pd_data = super().get_table_result(fields=fields, confidence=None, iou=iou).T
-        pd_data = add_iou_columns(self.dataset_view, pd_data)
-        return pd_data.T.round(2)
+        pd_data = super().get_table_result(fields=fields)
+        iou_index = get_iou_index(self.dataset_view, pd_data)
+        pd_columns = pd_data.columns
+        pd_index = list(pd_data.index)
+        pd_index.insert(3,'iou')
+        pd_data = pd.DataFrame(np.insert(pd_data.values, 3, values=iou_index, axis=0),columns=pd_columns, index=pd_index)
+        return pd_data.round(2)
 
-    def show_confusion_matrix(self, fields='test', confidence=None, iou=0.5, classes=None):
+    def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
         '''
         show confusion_matrix from result
         '''
         fields = self._get_field_list(fields)
-        self.session.view = None
-        self._eval(fields=fields, confidence=None, iou=iou)
+        if self.show:
+            self.session.view = None
+        self._eval(fields=fields, confidence=None, iou=None)
         plot = self.results.plot_confusion_matrix(classes)
         plot.show()
 
-    def export_error_to_dltp(self, dltp_path, confidence=0.5, iou=0.5, on_select=False):
+    def get_over_miss_result(self, fields=['test', 'val'], confidence=0.5, iou=0.5, level='image_level'):
+        raise NotImplementedError
+
+    def show_over_miss_result(self):
+        raise NotImplementedError
+
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
+        raise NotImplementedError
+
+    def export_error_to_dltp(self, dltp_path, iou=0.5, on_select=False):
         self._check(dltp.path, on_select)
         new_imgs = []
         new_infos = []
         if on_select:
+            if not self.show:
+                raise ValueError('not show dataset!')
             for sample in self.session.view:
                 info = self.dataset.infos[sample.index]
                 new_imgs.append(sample.filepath)
                 new_infos.append(info)
         else:
-            for sample in self.session.dataset:
+            for sample in self.fiftyone_dataset:
                 if not hasattr(sample, 'iou'):
                     continue
                 if sample.iou is not None and sample.iou <= iou:
@@ -774,3 +776,49 @@ class SemanticSegmEval(BaseEval):
                     new_infos.append(info)
         new_dataset = self.dataset.__class__(new_imgs, new_infos)
         new_dataset.to_dltp(dltp_path)
+
+
+class AnomalyEval:
+    def __init__(self, dataset, show=True, show_chart=False):
+        class_dataset = dataset.to_classification_dataset()
+        class_dataset2 = dataset.to_classification_dataset(fix_good_conf=True)
+        segment_dataset = dataset.to_semantic_segm_dataset()
+        self.class_eval = SingleClassificationEval(class_dataset, show=False)
+        self.class_eval2 = SingleClassificationEval(class_dataset2, show=False)
+        self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart)
+
+    def get_confidence(self):
+        return None
+
+    def show_table_result(self, fields=['test', 'val'], confidence=None):
+        '''
+        show_table_rusult from result
+        '''
+        if confidence is None:
+            confidence = self.get_confidence()
+        pd_data_class = self.class_eval2.get_table_result(fields=fields, confidence=confidence, iou=None)
+        pd_data_segment = self.segment_eval.get_table_result(fields=fields, confidence=None, iou=None)
+        total_result = self.class_eval.get_total_result(fields=fields, confidence=confidence)
+        pd_data_class['Pixel level'] = pd_data_segment['bad']
+        iou_index = get_iou_index(self.segment_eval.dataset_view, pd_data_segment)
+        iou = iou_index[0].item()
+        total_result['IOU'] = iou
+        total_result = total_result[['Accuracy','Hamming_distance', 'IOU', 'AUROC']]
+        display(pd_data_class)
+        display(total_result)
+
+    def export_error_to_dltp(self, dltp_path, confidence=None, on_select=False):
+        if confidence is None:
+            confidence = self.get_confidence()
+        self.segment_eval.export_error_to_dltp(dltp_path, confidence = confidence, on_select=on_select)
+
+    def show_over_miss_result(self):
+        return self.class_eval.show_over_miss_result()
+
+    def show_pr_curve(self, fields=['test', 'val'], classes=None):
+        return self.class_eval.show_pr_curve(fields=fields, classes=classes, show_mAP=True, results=None)
+
+    def show_confusion_matrix(self):
+        UI = AnomalyConfusionUI(self)
+        weight = UI.get_weight()
+        return weight
