@@ -4,6 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 import torch
 import cv2
+import math
 import numpy as np
 import os.path as osp
 from PIL import Image
@@ -79,8 +80,14 @@ def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset, is_pre
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
     color = [pick_color(labelset.index(l)) for l in info['labels']]
     tx, ty, x, y, w, h, r, tr = [], [], [], [], [], [], [], []
+    tri_x, tri_y = [], []
     for rot_box in info['rot_boxes']:
         _x, _y, _w, _h, _r = rot_box.cpu().numpy()
+        rad = math.radians(_r)
+        p1x = _x + 0.5 * _w * math.cos(rad)
+        p1y = _y - 0.5 * _w * math.sin(rad)
+        tri_x.append(p1x)
+        tri_y.append(p1y)
         x.append(_x)
         y.append(_y)
         w.append(_w)
@@ -89,14 +96,16 @@ def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset, is_pre
         tr.append(_r - 90.0)
         tx.append(_x)
         ty.append(_y)
-    data = ColumnDataSource(dict(tx=tx, ty=ty, tr=tr, x=x, y=y, w=w, h=h, r=r, color=color, text=text))
+    data = ColumnDataSource(dict(tx=tx, ty=ty, tr=tr, x=x, y=y, w=w, h=h, r=r,
+        tri_x=tri_x, tri_y=tri_y, color=color, text=text))
     fig.text(x='tx', y='ty', source=data, x_offset=0, y_offset=0, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
     line_dash = 'dashed' if is_predict else 'solid'
     fig.rect(x='x', y='y', width='w', height='h', angle='r', source=data, line_color='color',
              angle_units='deg', line_width=2, line_alpha=1.0, fill_alpha=0.05, line_dash=line_dash)
-    fig.triangle(x='x', y='y', size=10, angle='tr', source=data, line_color='color', line_width=2,
-          angle_units='deg', line_alpha=1.0, fill_alpha=0.0)
+    fig.circle(x='tri_x', y='tri_y', size=7, angle='tr', source=data,
+               line_color='color', fill_color='color', line_width=1,
+               angle_units='deg', line_alpha=1.0, fill_alpha=1.0)
 
 
 def _draw_instanceseg_label_info_on_figure(fig, info, labelset, is_predict):
