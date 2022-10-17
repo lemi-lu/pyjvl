@@ -13,7 +13,7 @@ import numpy as np
 from copy import deepcopy
 import os
 
-
+pd.set_option("display.max_columns", 100)
 class BaseEval:
     def __init__(self, dataset, show=True, show_chart=False):
         from ..integrations.fiftyone.utils import get_session
@@ -42,7 +42,8 @@ class BaseEval:
         self.compute_map = None
         self.confidence = None
         self.fields = set()
-        self.conf_dict = {}
+        self.conf_dict = None
+        self.conf_dict = self.get_conf_dict()
 
     def _filter_class_list(self, fields, num=5):
         '''
@@ -83,8 +84,15 @@ class BaseEval:
         from fiftyone import ViewField as FF
         fields = self._get_field_list(fields)
         dataset_view = self.fiftyone_dataset.match_tags(fields)
-        if confidence is not None:
+        if confidence is not None and type(confidence) is str:
             dataset_view = dataset_view.filter_labels("predictions", FF("confidence") > confidence, only_matches=False)
+        elif type(confidence) is dict:
+            expr = None
+            for label in confidence.keys():
+                score = confidence[label]
+                temp_expr = (FF("label") == label) & (FF("confidence") > score)
+                expr = expr | temp_expr
+            dataset_view = dataset_view.filter_labels("predictions", expr, only_matches=False)
         self.dataset_view = dataset_view
         return dataset_view
 
@@ -118,9 +126,9 @@ class BaseEval:
             self.compute_map = compute_map
             self.confidence = confidence
             self.fields = set(fields)
-    
+
     def get_confidence(self):
-        return 0.5
+        return self.conf_dict
 
     def get_total_result(self, confidence=None):
         raise NotImplementedError
@@ -301,14 +309,7 @@ class BaseEval:
         if self.show:
             self.session.plots.attach(plot)
 
-    def get_conf_dict(self):
-        plot = self.show_pr_curve(fields=['test', 'val'], classes=None, iou=0.5, show_mAP=False)
-        return self.conf_dict
-
-    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
-        '''
-        show pr_curve from result
-        '''
+    def get_conf_dict(self, recalculate=False):
         import re
         def get_best_conf(data):
             max_f = -1
@@ -320,16 +321,11 @@ class BaseEval:
                     max_conf = conf
             return max_conf
 
-        fields = self._get_field_list(fields)
-        if classes is None:
-            classes = self._filter_class_list(fields)
         conf_dict = {}
-        if len(classes) != 0:
-            self._eval(fields, iou=iou, compute_map=True)
-            if results is None:
-                results = self.results
-            plot = results.plot_pr_curves(classes=classes, iou_thresh=iou)
-            AP_list = []
+        if self.conf_dict is None or recalculate:
+            plot = self.show_pr_curve(fields=['test', 'val'], classes=None, iou=0.5, show_mAP=False)
+            if plot is None:
+                return None
             if hasattr(plot, '_figure'):
                 datas = plot._figure.to_dict()['data']
             else:
@@ -337,25 +333,50 @@ class BaseEval:
             for data in datas:
                 name = data['name']
                 match = re.match('.*\(AP = (.*)\)',name)
-                AP = float(match.group(1))
                 name = data['name'].split()[0]
-                if AP>=0.2:
+                AP = float(match.group(1))
+                if AP>=0.1:
                     conf = get_best_conf(data)
                 else:
                     conf = 0.5
                 conf_dict[name] = conf
-                AP_list.append(AP)
-            AP_list = np.array(AP_list)
+            for label in self.labelset:
+                if label not in conf_dict.keys():
+                    conf_dict[label] = 0.5
+        else:
+            conf_dict = self.conf_dict
+        return conf_dict
+
+    def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
+        '''
+        show pr_curve from result
+        '''
+        import re
+        fields = self._get_field_list(fields)
+        if classes is None:
+            classes = self._filter_class_list(fields)
+        if len(classes) != 0:
+            self._eval(fields, iou=iou, compute_map=True)
+            if results is None:
+                results = self.results
+            plot = results.plot_pr_curves(classes=classes, iou_thresh=iou)
             if show_mAP:
+                AP_list = []
+                if hasattr(plot, '_figure'):
+                    datas = plot._figure.to_dict()['data']
+                else:
+                    datas = plot.to_dict()['data']
+                for data in datas:
+                    name = data['name']
+                    match = re.match('.*\(AP = (.*)\)',name)
+                    AP = float(match.group(1))
+                    AP_list.append(AP)
+                AP_list = np.array(AP_list)
                 print('mAP:', np.mean(AP_list))
         else:
             plot = None
         if self.show:
             self.session.view = self.dataset_view
-        for label in self.labelset:
-            if label not in conf_dict.keys():
-                conf_dict[label] = 0.5
-        self.conf_dict = conf_dict
         return plot
 
     def sort_by(self, key, reverse=True):
@@ -745,6 +766,10 @@ class SemanticSegmEval(BaseEval):
         self._eval(fields=fields, confidence=None, iou=None)
         plot = self.results.plot_confusion_matrix(classes)
         plot.show()
+
+    def get_conf_dict(self):
+        self.conf_dict = None
+        return None
 
     def get_over_miss_result(self, fields=['test', 'val'], confidence=0.5, iou=0.5, level='image_level'):
         raise NotImplementedError

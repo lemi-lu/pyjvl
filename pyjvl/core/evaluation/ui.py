@@ -7,6 +7,8 @@ import plotly.graph_objs as go
 from plotly.subplots import make_subplots
 import numpy as np
 import pandas as pd
+from pyjvl.core.utilities.box import calc_box_iou, calc_rot_box_iou
+from pyjvl.core.utilities.region import calc_polygon_iou
 from ipywidgets import Output, HBox, VBox, widgets, interactive, interact, Layout
 
 __all__ = ['AnomalyConfusionUI', 'OverMissResultUI', 'SingleClassificationOverMissResultUI']
@@ -38,11 +40,14 @@ class OverMissResultUI:
     def __init__(self, e):
         pd.set_option("display.max_columns", 100)
         self.e=e
+        self.data_type = e.dataset.__class__.__name__
+        assert self.data_type in ['ObjDetectionDataset', 'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
+                            'ClassificationDataset']
         self.fields = ['val', 'test']
         self.level = 'image_level'
         self.iou = 0.5
         self.labelset=e.labelset
-        self.confidence_dict = self.e.get_conf_dict()
+        self.confidence_dict = self.e.get_confidence()
         self.widgets_list = []
         for label in self.labelset:
             temp = get_slider(label, self.confidence_dict[label])
@@ -52,7 +57,7 @@ class OverMissResultUI:
         self.split_selector = widgets.ToggleButtons(
             options=['Train', 'Val', 'Test', 'Val and Test'],
             description='split_type:',
-            value = 'Test',
+            value = 'Val and Test',
             disabled=False,
             button_style='', # 'success', 'info', 'warning', 'danger' or ''
         )
@@ -87,11 +92,72 @@ class OverMissResultUI:
         self.dropdown = widgets.Dropdown(options=self.labelset)
         self.dropdown_interact = interactive(self.change_label, x = self.dropdown)
         self.tab_show = interactive(self.change_tab)
+        self.get_over_miss_dict()
         self.confidence_tab_show = interactive(self.get_confidence_tab)
 
+    def get_over_miss_dict(self):
+        self.miss_dict = {}
+        self.over_dict = {}
+        self.total_dict = {}
+
+        if self.data_type == 'ObjDetectionDataset':
+            annotation = 'boxes'
+            calu_iou_function = calc_box_iou
+        elif self.data_type == 'ObjDetectionOrientedDataset':
+            annotation = 'rot_boxes'
+            calu_iou_function = calc_rot_box_iou
+        else:
+            annotation = 'polygons'
+            calu_iou_function = calc_polygon_iou
+        
+        for i in self.e.labelset:
+            self.miss_dict[i] = np.zeros((101, 101))
+            self.over_dict[i] = np.zeros((101, 101))
+            self.total_dict[i] = 0
+        for info in self.e.dataset.infos:
+            if info.split_type not in self.fields:
+                continue
+            t_info = info.get_ground_truth_info()
+            p_info = info.get_predict_info()
+            for t_label, t_annotation in zip(t_info['labels'], t_info[annotation]):
+                self.total_dict[t_label] += 1
+                temp = np.ones((101, 101))
+                for p_label, p_annotation, p_score in zip(p_info['labels'], p_info[annotation], p_info['scores']):
+                    if p_label==t_label:
+                        iou=calu_iou_function(t_annotation, p_annotation)
+                        iou_local = int(iou*100)
+                        score_local = int(p_score * 100)
+                        temp[:iou_local,:score_local] = 0
+                self.miss_dict[t_label] += temp
+
+            for p_label, p_annotation, p_score in zip(p_info['labels'], p_info[annotation], p_info['scores']):
+                temp = np.ones((101, 101))
+                max_iou = 0
+                for t_label, t_annotation in zip(t_info['labels'], t_info[annotation]):
+                    if p_label==t_label:
+                        iou=calu_iou_function(t_annotation, p_annotation)
+                        max_iou = max(max_iou, iou)
+                iou_local = int(max_iou*100)
+                score_local = int(p_score * 100)
+                temp[:iou_local,:score_local] = 0
+                temp[:, score_local:] = 0
+                self.over_dict[p_label] += temp
+
     def get_confidence_tab(self):
-        confidence_tab = pd.DataFrame(self.confidence_dict, index=['confidence'])
-        display(package_tab(confidence_tab))
+        output = {}
+        for i in self.confidence_dict.keys():
+            confidence = self.confidence_dict[i]
+            self.e.conf_dict[i] = confidence
+            conf_local = int(confidence * 100)
+            iou_local = int(self.iou * 100)
+            output[i] = {'Confidence':confidence, 'Miss':self.miss_dict[i][iou_local][conf_local], 'Over':self.over_dict[i][iou_local][conf_local], 'Total':self.total_dict[i]}
+        output_tab = pd.DataFrame(output)
+        output_tab.loc['Confidence',:] = output_tab.loc['Confidence',:].map(lambda x:format(x,'.2f'))
+        output_tab.loc['Miss',:] = output_tab.loc['Miss',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Over',:] = output_tab.loc['Over',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Total',:] = output_tab.loc['Total',:].map(lambda x:format(int(x),'>10'))
+        confidence_tab = package_tab(output_tab)
+        display(confidence_tab)
 
     def change_tab(self):
         tab = self.e.get_over_miss_result(self.fields, confidence=self.confidence_dict, iou=self.iou, level=self.level)
@@ -112,6 +178,7 @@ class OverMissResultUI:
         if x['name'] == 'value':
             self.iou = self.total_iou_widget.value
             self.tab_show.update()
+            self.confidence_tab_show.update()
 
     def change_split(self, x):
         if x['name'] == 'label':
@@ -119,7 +186,9 @@ class OverMissResultUI:
                 self.fields =  x['new'].lower()
             else:
                 self.fields = ['test', 'val']
+            self.get_over_miss_dict()
             self.tab_show.update()
+            self.confidence_tab_show.update()
 
     def change_level(self, x):
         if x['name'] == 'label':
@@ -163,6 +232,53 @@ class OverMissResultUI:
 class SingleClassificationOverMissResultUI(OverMissResultUI):
     def __init__(self, e):
         super().__init__(e)
+
+    def get_over_miss_dict(self):
+        self.miss_dict = {}
+        self.over_dict = {}
+        self.total_dict = {}
+        for i in self.e.labelset:
+            self.miss_dict[i] = np.zeros(101)
+            self.over_dict[i] = np.zeros(101)
+            self.total_dict[i] = 0
+        for info in self.e.dataset.infos:
+            if info.split_type not in self.fields:
+                continue
+            t_info = info.get_ground_truth_info()
+            p_info = info.get_predict_info()
+            for t_label in t_info['labels']:
+                self.total_dict[t_label] += 1
+                temp = np.ones(101)
+                for p_label, p_score in zip(p_info['labels'], p_info['scores']):
+                    if p_label==t_label:
+                        score_local = int(p_score * 100)
+                        temp[:score_local] = 0
+                self.miss_dict[t_label] += temp
+
+            for p_label, p_score in zip(p_info['labels'], p_info['scores']):
+                temp = np.ones(101)
+                if_over = True
+                for t_label in t_info['labels']:
+                    if p_label==t_label:
+                        if_over = False
+                score_local = int(p_score * 100)
+                if not if_over:
+                    temp[:score_local] = 0
+                self.over_dict[p_label] += temp
+
+    def get_confidence_tab(self):
+        output = {}
+        for i in self.confidence_dict.keys():
+            confidence = self.confidence_dict[i]
+            conf_local = int(confidence * 100)
+            output[i] = {'Confidence':confidence, 'Miss':self.miss_dict[i][conf_local], 'Over':self.over_dict[i][conf_local], 'Total':self.total_dict[i]}
+        output_tab = pd.DataFrame(output)
+        output_tab.loc['Confidence',:] = output_tab.loc['Confidence',:].map(lambda x:format(x,'.2f'))
+        output_tab.loc['Miss',:] = output_tab.loc['Miss',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Over',:] = output_tab.loc['Over',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Total',:] = output_tab.loc['Total',:].map(lambda x:format(int(x),'>10'))
+        confidence_tab = package_tab(output_tab)
+        display(confidence_tab)
 
     def change_tab(self):
         tab = self.e.get_over_miss_result(self.fields, confidence=self.confidence_dict)

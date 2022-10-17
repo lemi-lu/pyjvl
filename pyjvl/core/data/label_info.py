@@ -485,6 +485,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         labelset = dataset_info.labelset
         sample['ground_truth'] = fo.Polylines(polylines=[
             fo.Polyline(label=label, index=index, closed=True, filled=True,
+                        angle=rot_box[-1],
                         points=[real_to_scale(rot_box_to_polygon(rot_box), img_shape=self.image_size)]) for
             index, (label, rot_box) in enumerate(zip(ground_truth_info['labels'], ground_truth_info['rot_boxes']))])
         if len(predict_info['labels']) == 0:
@@ -501,6 +502,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
                     index=index,
                     closed=True,
                     points=polygon,
+                    angle=rot_box[-1],
                     confidence=score, filled=True,
                 )
             )

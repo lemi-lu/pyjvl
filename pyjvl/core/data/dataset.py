@@ -633,6 +633,7 @@ class BaseDataset:
 
         dataset.add_samples(samples)
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
+        dataset.compute_metadata()
         return dataset
 
     def show(self, in_jupyter=False, show_chart=False):

@@ -57,6 +57,16 @@ def rot_box_to_polygon(rot_box):
     '''
     transform rot_box to polygon
     '''
+    x,y,w,h,r = rot_box
+    rad = math.radians(r)
+    p0x = x + 0.5 * w * math.cos(rad - 0.02)
+    p0y = y - 0.5 * w * math.sin(rad - 0.02)
+    p1x = x + 0.5 * 1.04 * w * math.cos(rad)
+    p1y = y - 0.5 * 1.04 * w * math.sin(rad)
+    p2x = x + 0.5 * w * math.cos(rad + 0.02)
+    p2y = y - 0.5 * w * math.sin(rad + 0.02)
+    direct_points = [(p0x, p0y), (p1x, p1y), (p2x, p2y)]
+
     polygon = []
     center = np.array([rot_box[0], rot_box[1]])
     wh = np.array([rot_box[2], rot_box[3]])
@@ -76,6 +86,7 @@ def rot_box_to_polygon(rot_box):
     new_point_list = (point_list - center) @ rot_mat + center
     for point in new_point_list:
         polygon.append(tuple(point))
+    polygon = polygon[:3] + direct_points + polygon[3:]
     return polygon
 
 
@@ -200,7 +211,7 @@ def calc_box_iou(box1, box2):
     y_inter2 = min(y2, b2)
     width = x_inter2 - x_inter1
     height = y_inter2 - y_inter1
-    inter = width * height
+    inter = max(0, width * height)
     sbox1 = (x2 - x1) * (y2 - y1)
     sbox2 = (a2 - a1) * (b2 - b1)
     union = sbox1 + sbox2 - inter
