@@ -1093,35 +1093,23 @@ class BaseLabelInfoList(list):
         Color is Split Type,
         '''
         import plotly.express as px
-        label_names = []
-        split_types = []
+        import pandas as pd
+        count_dict = {}
         for info in self:
             ground_truth_info = info.get_ground_truth_info()
             labels = ground_truth_info['labels']
+            split_type = info.split_type
             if not labels:
                 labels = ['background']
-            label_names += labels
-            split_types += len(labels) * [info.split_type]
-
-        all_label_infos = list(zip(label_names, split_types))
-        label_set = set(label_names)
-        split_type_set = ('train', 'val', 'test')
-        data = {
-            'Label Name': [],
-            'Label Count': [],
-            'Split Type': [],
-        }
-        for split_type in split_type_set:
-            for label in label_set:
-                count = all_label_infos.count((label, split_type))
-                data['Label Name'] += [label]
-                data['Split Type'] += [split_type]
-                data['Label Count'] += [count]
-        keys = ['Label Count', 'Split Type', 'Label Name']
-        sort_list = [list(t) for t in zip(*sorted(zip(*[data[key] for key in keys]), reverse=True))]
-        for key, item in zip(keys, sort_list):
-            data[key] = item
-        fig = px.bar(data, x='Label Name', y='Label Count', color='Split Type')
+            for label in labels:
+                if label not in count_dict.keys():
+                    count_dict[label] = {'train':0, 'val':0, 'test':0}
+                count_dict[label][split_type] += 1
+        data = pd.DataFrame(count_dict).T
+        data['labels'] = data.index
+        data['total_count'] =data['train'] + data['val'] + data['test'] 
+        data = data.sort_values('total_count', ascending=False)
+        fig = px.bar(data, x="labels", y=["train", "val", "test"])
         fig.show()
 
     def to_dataframe(self):
