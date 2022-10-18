@@ -36,6 +36,7 @@ class BaseEval:
         if 'background' in labelset:
             labelset.remove('background')
         self.show = show
+        self.dataset_view=None
         self.labelset = labelset
         self.results = None
         self.iou = None
@@ -481,7 +482,7 @@ class SingleClassificationEval(BaseEval):
             raise ValueError(f'No data find in {fields}!')
         pred_array = np.array(pred_list)
         ground_truth_array = np.array(ground_truth_list)
-        metric = GlobalMetric(pred_array, ground_truth_array)
+        metric = GlobalMetric(pred_array, ground_truth_array, self.labelset)
         return metric
 
     def get_total_result(self, fields=['test', 'val'], confidence=None):

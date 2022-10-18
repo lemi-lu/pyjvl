@@ -248,22 +248,19 @@ class SingleClassificationOverMissResultUI(OverMissResultUI):
             p_info = info.get_predict_info()
             for t_label in t_info['labels']:
                 self.total_dict[t_label] += 1
-                temp = np.ones(101)
+                temp = np.zeros(101)
                 for p_label, p_score in zip(p_info['labels'], p_info['scores']):
                     if p_label==t_label:
                         score_local = int(p_score * 100)
-                        temp[:score_local] = 0
+                        temp[score_local:] = 1
                 self.miss_dict[t_label] += temp
 
             for p_label, p_score in zip(p_info['labels'], p_info['scores']):
-                temp = np.ones(101)
-                if_over = True
+                temp = np.zeros(101)
                 for t_label in t_info['labels']:
-                    if p_label==t_label:
-                        if_over = False
-                score_local = int(p_score * 100)
-                if not if_over:
-                    temp[:score_local] = 0
+                    if p_label!=t_label:
+                        score_local = int(p_score * 100)
+                        temp[:score_local] = 1
                 self.over_dict[p_label] += temp
 
     def get_confidence_tab(self):
@@ -503,8 +500,9 @@ class AnomalyConfusionUI:
         x_max = np.where(NG_cum_bin == np.sum(NG_bin))[0][0].item()/100
         x_min = max(min(x_max, x_min), 0)
         x_max = min(max(x_max, x_min), 1)
-        if x_max == 0:
+        if x_max == x_min:
             x_max = 1
+            x_min = 0
         if self.first_show:
             self.update_value = True
             self.slider.min = 0

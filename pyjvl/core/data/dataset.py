@@ -633,10 +633,9 @@ class BaseDataset:
 
         dataset.add_samples(samples)
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
-        dataset.compute_metadata()
         return dataset
 
-    def show(self, in_jupyter=False, show_chart=False):
+    def show(self, in_jupyter=False, show_chart=False, compute_matedata=True):
         '''
         Displays A fiftyone dataset,
         which is displayed in jupyter if the in_jupyter is True
@@ -645,6 +644,8 @@ class BaseDataset:
         '''
         from IPython.display import display
         fiftyone_dataset = self.to_fiftyone()
+        if compute_matedata:
+            fiftyone_dataset.compute_metadata()
         show_fiftyone_dataset(fiftyone_dataset, in_jupyter)
         if len(self.infos) == 0:
             raise ValueError('The data set is empty!')

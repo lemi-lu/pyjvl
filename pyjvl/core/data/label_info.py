@@ -370,17 +370,77 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
                 info[k] = [v[i] for i in valid_mask]
         return info
 
-    def nms(self, iou_threshold=0.5):
-        raise NotImplementedError
+    def nms(self, iou_threshold=0.5, fields='all'):
+        need_save = [True] * len(self['labels'])
+        assert fields in ['all', 'predict', 'ground_truth']
+        for index1, (label1, box1, score1) in enumerate(zip(self['labels'], self['boxes'], self['scores'])):
+            for index2, (label2, box2, score2) in enumerate(zip(self['labels'], self['boxes'], self['scores'])):
+                if index1 >= index2:
+                    continue
+                if fields == 'ground_truth' and (score1 is not None or score2 is not None):
+                    continue
+                if fields == 'predict' and (score1 is None or score2 is None):
+                    continue
+                if (score1 is None and score2 is not None) or (score1 is not None and score2 is None):
+                    continue
+                if label1 == label2:
+                    iou = calc_box_iou(box1, box2)
+                    if iou>=iou_threshold:
+                        need_save[index2]=False
+        new_info = deepcopy(self)
+        new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
+        new_info['boxes'] = [box for box, save in zip(self['boxes'], need_save) if save]
+        new_info['scores'] = [score for score, save in zip(self['scores'], need_save) if save]
+        return new_info
 
-    def crop(self, box_size):
-        raise NotImplementedError
+    def crop(self, box_size=None):
+        def _clip(value, vmin, vmax):
+            return min(max(value, vmin), vmax)
+
+        def _clip_box(box, x_min, y_min, x_max, y_max):
+            left = _clip(box[0], x_min, x_max)
+            top = _clip(box[1], y_min, y_max)
+            right = _clip(box[2], x_min, x_max)
+            bottom = _clip(box[3], y_min, y_max)
+            new_box = [left, top, right, bottom]
+            if left==right or top == bottom:
+                return None
+            return new_box
+
+        if box_size is None:
+            box_size = [0, 0, self.image_size[0], self.image_size[1]]
+
+        new_info = deepcopy(self)
+        x_min, y_min, x_max, y_max = box_size
+        new_boxes = []
+        new_labels = []
+        new_scores = []
+        for label, score, box in zip(self['labels'], self['scores'], self['boxes']):
+            new_box = _clip_box(box, x_min, y_min, x_max, y_max)
+            if new_box is not None:
+                new_boxes.append(new_box)
+                new_labels.append(label)
+                new_scores.append(score)
+        new_info['boxes'] = new_boxes
+        new_info['labels'] = new_labels
+        new_info['scores'] = new_scores
+        return new_info
 
     def offset(self, xy):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        x, y = xy
+        new_info['boxes'] = [[box[0] + x, box[1] + y, box[2] + x, box[3] + y] for box in self['boxes']]
+        return new_info
 
     def scale(self, ratio):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        if type(ratio) is float:
+            w_ratio = ratio
+            h_ratio = ratio
+        else:
+            w_ratio, h_ratio = ratio
+        new_info['boxes'] = [[box[0] * w_ratio, box[1] * h_ratio, box[2] * w_ratio, box[3] * h_ratio] for box in self['boxes']]
+        return new_info
 
     def get_propertys(self):
         propertys_list = ['center_x', 'center_y', 'area', 'width', 'height', 'ratio']
@@ -509,8 +569,28 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         sample["predictions"] = fo.Polylines(polylines=polygons)
         return sample
 
-    def nms(self, iou_threshold=0.5):
-        raise NotImplementedError
+    def nms(self, iou_threshold=0.5, fields='all'):
+        need_save = [True] * len(self['labels'])
+        assert fields in ['all', 'predict', 'ground_truth']
+        for index1, (label1, rot_box1, score1) in enumerate(zip(self['labels'], self['rot_boxes'], self['scores'])):
+            for index2, (label2, rot_box2, score2) in enumerate(zip(self['labels'], self['rot_boxes'], self['scores'])):
+                if index1 >= index2:
+                    continue
+                if fields == 'ground_truth' and (score1 is not None or score2 is not None):
+                    continue
+                if fields == 'predict' and (score1 is None or score2 is None):
+                    continue
+                if (score1 is None and score2 is not None) or (score1 is not None and score2 is None):
+                    continue
+                if label1 == label2:
+                    iou = calc_rot_box_iou(rot_box1, rot_box2)
+                    if iou>=iou_threshold:
+                        need_save[index2]=False
+        new_info = deepcopy(self)
+        new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
+        new_info['rot_boxes'] = [rot_box for rot_box, save in zip(self['rot_boxes'], need_save) if save]
+        new_info['scores'] = [score for score, save in zip(self['scores'], need_save) if save]
+        return new_info
 
     def boxes(self):
         raise NotImplementedError
@@ -527,14 +607,26 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             info_t['rot_boxes'] = torch.zeros((0, 5), dtype=torch.float32)
         return info_t
 
-    def crop(self, box_size):
+    def crop(self, box_size=None):
         raise NotImplementedError
 
     def offset(self, xy):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        x, y = xy
+        new_info['rot_boxes'] = [[rot_box[0] + x, rot_box[1] + y, 
+                                  rot_box[2] + x, rot_box[3] + y, rot_box[4]] for rot_box in self['rot_boxes']]
+        return new_info
 
     def scale(self, ratio):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        if type(ratio) is float:
+            w_ratio = ratio
+            h_ratio = ratio
+        else:
+            w_ratio, h_ratio = ratio
+        new_info['rot_boxes'] = [[rot_box[0] * w_ratio, rot_box[1] * h_ratio, rot_box[2] * w_ratio, 
+                                  rot_box[3] * h_ratio, rot_box[4]] for rot_box in self['rot_boxes']]
+        return new_info
 
     def get_propertys(self):
         propertys_list = ['center_x', 'center_y', 'area', 'width', 'height', 'ratio', 'degree']
@@ -671,17 +763,71 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         info_t = deepcopy(self)
         return info_t
 
-    def nms(self, iou_threshold=0.5):
-        raise NotImplementedError
+    def nms(self, iou_threshold=0.5, fields='all'):
+        need_save = [True] * len(self['labels'])
+        assert fields in ['all', 'predict', 'ground_truth']
+        for index1, (label1, polygon1, score1) in enumerate(zip(self['labels'], self['polygons'], self['scores'])):
+            for index2, (label2, polygon2, score2) in enumerate(zip(self['labels'], self['polygons'], self['scores'])):
+                if index1 >= index2:
+                    continue
+                if fields == 'ground_truth' and (score1 is not None or score2 is not None):
+                    continue
+                if fields == 'predict' and (score1 is None or score2 is None):
+                    continue
+                if (score1 is None and score2 is not None) or (score1 is not None and score2 is None):
+                    continue
+                if label1 == label2:
+                    iou = calc_polygon_iou(polygon1, polygon2)
+                    if iou>=iou_threshold:
+                        need_save[index2]=False
+        new_info = deepcopy(self)
+        new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
+        new_info['polygons'] = [polygon for polygon, save in zip(self['polygons'], need_save) if save]
+        new_info['scores'] = [score for score, save in zip(self['scores'], need_save) if save]
+        return new_info
 
-    def crop(self, box_size):
-        raise NotImplementedError
+    def crop(self, box_size=None):
+        from pyjvl.core.utilities.propertys import get_polygon_area
+
+        def _clip_polygon(polygon, x_min, y_min, x_max, y_max):
+            new_polygon = deepcopy(polygon)
+            new_polygon[:, 0] = new_polygon[:, 0].clip(x_min, x_max)
+            new_polygon[:, 1] = new_polygon[:, 1].clip(y_min, y_max)
+            area = get_polygon_area(new_polygon)
+            if area >0:
+                return new_polygon
+            return None
+
+        if box_size is None:
+            box_size = [0, 0, self.image_size[0], self.image_size[1]]
+
+        new_info = deepcopy(self)
+        new_polygons = []
+        new_scores = []
+        new_labels = []
+        x_min, y_min, x_max, y_max = box_size
+        for label, score, polygon in zip(self['labels'], self['scores'], self['polygons']):
+            new_polygon = _clip_polygon(polygon, x_min, y_min, x_max, y_max)
+            if new_polygon is not None:
+                new_polygons.append(new_polygon)
+                new_labels.append(label)
+                new_scores.append(score)
+        new_info['polygons'] = new_polygons
+        new_info['scores'] = new_scores
+        new_info['labels'] = new_labels
+        return new_info
 
     def offset(self, xy):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        xy = np.array(xy)
+        new_info['polygons'] = [polygon + xy for polygon in self['polygons']]
+        return new_info
 
     def scale(self, ratio):
-        raise NotImplementedError
+        new_info = deepcopy(self)
+        ratio = np.array(ratio)
+        new_info['polygons'] = [polygon * ratio for polygon in self['polygons']]
+        return new_info
 
     def get_propertys(self):
         propertys_list = ['center_x', 'center_y', 'area', 'perimeter', 'compactness', 'circularity']
@@ -875,7 +1021,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info = self.from_mask(mask, labelset)
         return info
 
-    def crop(self, box_size):
+    def crop(self, box_size=None):
         raise NotImplementedError
 
     def offset(self, xy):
@@ -1171,16 +1317,29 @@ class BaseLabelInfoList(list):
                 pd_data[columns] = extra_dataframe[columns]
         return pd_data
 
-    def nms(self, iou_threshold=0.5):
-        return self.__class__([info.nms(iou_threshold) for info in self])
+    def nms(self, iou_threshold=0.5, fields='all'):
+        '''
+        iou_threshold (float): limit 0-1
+        fields (str): one of ['all', 'predict', 'ground_truth']
+        '''
+        return self.__class__([info.nms(iou_threshold, fields=fields) for info in self])
 
-    def crop(self, box_size):
+    def crop(self, box_size=None):
+        '''
+        box_size (list): [left, top, right, bottom] default [0, 0, img_width, img_height] 
+        '''
         return self.__class__([info.crop(box_size) for info in self])
 
     def offset(self, xy):
+       '''
+        xy (list): [offset_x, offset_y]
+        '''
         return self.__class__([info.offset(xy) for info in self])
 
     def scale(self, ratio):
+        '''
+        ratio (list or float): [ratio_x, ratio_y] or float 
+        '''
         return self.__class__([info.scale(ratio) for info in self])
 
 

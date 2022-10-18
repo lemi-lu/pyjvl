@@ -20,9 +20,10 @@ class GlobalMetric(object):
     '''
     Classification task global index evaluator
     '''
-    def __init__(self,pred, ground_truth):
+    def __init__(self,pred, ground_truth, labelset):
         self.pred = pred
         self.ground_truth = ground_truth
+        self.labelset=labelset
  
     def accuracy_mean(self,threash=0.5):
         '''
@@ -30,7 +31,11 @@ class GlobalMetric(object):
         '''
         y_pred =self.pred
         y_true = self.ground_truth
-        y_pred=np.where(y_pred>threash,1,0)
+        if type(threash) is dict:
+            for index, label in enumerate(self.labelset):
+                y_pred[:, index] = np.where(y_pred[:, index]>threash[label],1,0)
+        else:
+            y_pred=np.where(y_pred>threash,1,0)
         accuracy_list = []
         for i in range(y_true.shape[1]):
             accuracy=accuracy_score(y_true[:, i],y_pred[:, i])
@@ -53,7 +58,11 @@ class GlobalMetric(object):
         '''
         y_pred =self.pred
         y_true = self.ground_truth
-        y_pred=np.where(y_pred>threash,1,0)
+        if type(threash) is dict:
+            for index, label in enumerate(self.labelset):
+                y_pred[:, index] = np.where(y_pred[:, index]>threash[label],1,0)
+        else:
+            y_pred=np.where(y_pred>threash,1,0)
         return hamming_loss(y_true,y_pred)
 
     def AUROC(self):
