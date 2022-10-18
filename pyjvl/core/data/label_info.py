@@ -1331,7 +1331,7 @@ class BaseLabelInfoList(list):
         return self.__class__([info.crop(box_size) for info in self])
 
     def offset(self, xy):
-       '''
+        '''
         xy (list): [offset_x, offset_y]
         '''
         return self.__class__([info.offset(xy) for info in self])
