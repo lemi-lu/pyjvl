@@ -1115,8 +1115,7 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('batch insert table labelclasses data successful')
 
-    def batch_inserttable_labelss(self, images_pid, labels_labelclass_id, labels_region, regiontype=1,
-                                  ordinal_index=-1):
+    def batch_inserttable_labels(self, images_pid, labels_labelclass_id, labels_region, regiontype=1, ordinal_index=-1):
         # for table labels
         # table header format: id image_id  labelclass_id, regiontype reion ordinal_index
         data_list = []
@@ -1396,7 +1395,10 @@ class SqliteDltpGenerator:
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table labels
-        gen.batch_inserttable_labelss(labels_img_id, labels_labelclas_id, labels_region)
+        if rotate:
+            gen.batch_inserttable_labels(labels_img_id, labels_labelclas_id, labels_region, regiontype=2)
+        else:
+            gen.batch_inserttable_labels(labels_img_id, labels_labelclas_id, labels_region)
         # for table labelclasses
         gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
         # for table image splits mapping
@@ -1555,7 +1557,7 @@ class SqliteDltpGenerator:
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table labels
-        gen.batch_inserttable_labelss(labels_img_id, labels_labelclas_id, labels_region)
+        gen.batch_inserttable_labels(labels_img_id, labels_labelclas_id, labels_region)
         # for table labelclasses
         gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
         # for table image splits mapping

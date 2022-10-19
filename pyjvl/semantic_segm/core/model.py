@@ -31,8 +31,8 @@ class Activation(nn.Module):
             self.activation = name(**params)
         else:
             raise ValueError(
-                f"Activation should be callable/sigmoid/softmax/logsoftmax/tanh/"
-                f"argmax/argmax2d/clamp/None; got {name}"
+                f"Activation should be callable/sigmoid/softmax2d/softmax/"
+                f"logsoftmax/tanh//None; got {name}"
             )
 
     def forward(self, x):
