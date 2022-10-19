@@ -541,7 +541,7 @@ class BaseDataset:
         img_shape = item['img'].shape
         tfm = tfm.to_deterministic()
         item['img'] = tfm.augment_images([item['img']])[0]
-        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape)
+        item['info'] = item['info'].do_imgaug_tfm(tfm, img_shape, item['img'].shape)
         return item
 
     def _do_albumentations_tfm(self, item, tfm):

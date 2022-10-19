@@ -267,7 +267,7 @@ class DatasetVis:
 
     def _select_dataset(self):
         def _filter_func(item):
-            info = item['info']
+            info = item['info'].get_ground_truth_info()
             if info.split_type not in self.selected_splitset:
                 return False
             labels = info['labels'] if info['labels'] else ['background']

@@ -112,7 +112,7 @@ class BaseLabelInfo(dict):
             new[i] = func(new[i])
         return new
 
-    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
+    def do_imgaug_tfm(self, tfm, ori_img_shape, tfm_img_shape, labelset=None):
         return self
 
     def get_ground_truth_info(self):
@@ -350,15 +350,16 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         sample["predictions"] = fo.Detections(detections=detections)
         return sample
 
-    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
+    def do_imgaug_tfm(self, tfm, ori_img_shape, tfm_img_shape, labelset=None):
         '''
         tfm: imgaug.augmenters
-        img_shape: (H, W, C)
+        ori_img_shape: (H, W, C)
+        tfm_img_shape: (H, W, C)
         '''
         import imgaug
         info = deepcopy(self)
         xyxy_arr = np.array([box for box in info['boxes']], dtype=np.float32)
-        bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=img_shape)
+        bbs = imgaug.BoundingBoxesOnImage.from_xyxy_array(xyxy_arr, shape=ori_img_shape)
         bbs = tfm.augment_bounding_boxes([bbs])[0]
         bbs_keep = bbs.remove_out_of_image_fraction(0.5)
         valid_mask = [i for i, box in enumerate(bbs.bounding_boxes) if box in bbs_keep.bounding_boxes]
@@ -648,20 +649,21 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         '''
         raise NotImplementedError
 
-    def do_imgaug_tfm(self, tfm, img_shape, labelset=None):
+    def do_imgaug_tfm(self, tfm, ori_img_shape, tfm_img_shape, labelset=None):
         '''
         tfm: imgaug.augmenters
-        img_shape: (H, W, C)
+        ori_img_shape: (H, W, C)
+        tfm_img_shape: (H, W, C)
         '''
         import imgaug
         from imgaug.augmentables import Keypoint, KeypointsOnImage
         info = deepcopy(self)
         kps = rot_boxes_to_kps(self['rot_boxes'])
         kps_on_img = KeypointsOnImage([Keypoint(x=kp[0], y=kp[1]) for kp in kps],
-                shape=img_shape)
+                shape=ori_img_shape)
         aug_kps_on_img = tfm.augment_keypoints([kps_on_img])[0]
         aug_kps = [(kp.x, kp.y) for kp in aug_kps_on_img.keypoints]
-        info['rot_boxes'] = kps_to_rot_boxes(aug_kps, img_shape)
+        info['rot_boxes'] = kps_to_rot_boxes(aug_kps, tfm_img_shape)
         info = info.filter(lambda item: item['rot_box'] is not None)
         return info
 
@@ -1007,13 +1009,14 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         info_t = deepcopy(self)
         return info_t
 
-    def do_imgaug_tfm(self, tfm, img_shape, labelset):
+    def do_imgaug_tfm(self, tfm, ori_img_shape, tfm_img_shape, labelset):
         '''
         tfm: imgaug.augmenters
-        img_shape: (H, W, C)
+        ori_img_shape: (H, W, C)
+        tfm_img_shape: (H, W, C)
         '''
         from imgaug.augmentables.segmaps import SegmentationMapsOnImage
-        img_h, img_w = img_shape[:2]
+        img_h, img_w = ori_img_shape[:2]
         mask = self.to_mask(labelset, (img_h, img_w), offset_predict=True)
         segmap = SegmentationMapsOnImage(mask, shape=mask.shape)
         segmap_aug = tfm(segmentation_maps=segmap)
