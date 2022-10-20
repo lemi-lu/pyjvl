@@ -5,6 +5,7 @@ Copyright (C) 2022 JABIL
 import numpy as np
 import sklearn
 import numpy as np
+from tqdm.autonotebook import tqdm
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import laplacian
 from scipy.sparse.linalg import eigs
@@ -37,7 +38,7 @@ class GlobalMetric(object):
         else:
             y_pred=np.where(y_pred>threash,1,0)
         accuracy_list = []
-        for i in range(y_true.shape[1]):
+        for i in tqdm(range(y_true.shape[1]), leave=False, desc='calc accuracy:', delay=1):
             accuracy=accuracy_score(y_true[:, i],y_pred[:, i])
             accuracy_list.append(accuracy)
         accuracy = np.mean(np.array(accuracy_list)).item()
@@ -74,7 +75,7 @@ class GlobalMetric(object):
         row, col = y_true.shape
         temp = []
         ROC = 0
-        for i in range(col):
+        for i in tqdm(range(col), leave=False, desc='calc AUROC:', delay=1):
             ROC = roc_auc_score(y_true[:,i], y_pred[:,i], average='micro', sample_weight=None)
             temp.append(ROC)
         for i in range(col):
@@ -93,7 +94,7 @@ class GlobalMetric(object):
         num_N_instance = np.zeros((num_class,1))
         auc = np.zeros((num_class,1))
         count_valid_label = 0
-        for i in range(num_class): #第i类
+        for i in tqdm(range(num_class), leave=False, desc='calc macroAUROC:', delay=1): #第i类
             num_P_instance[i,0] = sum(y_true[:,i] == 1)
             num_N_instance[i,0] = num_instance - num_P_instance[i,0]
             if num_P_instance[i,0] == 0 or num_N_instance[i,0] == 0:
@@ -127,7 +128,7 @@ def get_iou_index(dataview, report_dataframe):
         inter_dict[label] = []
         union_dict[label] = []
 
-    for sample in dataview:
+    for sample in tqdm(dataview, leave=False, desc='calc IOU:', delay=1):
         mask = sample.ground_truth.mask
         mask_target = sample.predictions.mask
         for index in range(1, len(labelset) + 1):
@@ -281,6 +282,8 @@ class EvalMultiClassifications:
             hovertemplate = '<b>class: %{text}</b><br>recall: %{x:.3f}<br>precision: %{y:.3f}<br>threshold: %{customdata:.3f}<extra></extra>'
             trace = go.Scatter(x=x, y=y, name=f'{cls} (AP = {AP})', customdata=customdata, text=text, hovertemplate=hovertemplate)
             fig.add_trace(trace)
+            fig.update_layout(xaxis=dict(title="Recall", range=(0,1)), yaxis=dict(title="Precision", range=(0,1)),
+                             width=800, height=450, margin = dict(l=200, r=10, b=20, t=20, pad=0),)
         return fig
 
     def AP(self, p_list, r_list):

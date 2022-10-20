@@ -11,6 +11,7 @@ from .ui import *
 import pandas as pd
 import numpy as np
 from copy import deepcopy
+from tqdm.autonotebook import tqdm
 import os
 
 pd.set_option("display.max_columns", 100)
@@ -306,10 +307,21 @@ class BaseEval:
         if self.show:
             self.session.view = self.dataset_view
         plot = self.results.plot_confusion_matrix(classes)
+        confusion_matrix = plot._figure.data[1]['z']
+        text_size = int(100 / max(confusion_matrix.shape)) + 3
+        plot._figure.data[1]['text'] = confusion_matrix
+        plot._figure.data[1]['texttemplate']="%{text}"
+        plot._figure.data[1]['textfont']={"size":text_size}
+        plot._selectedw['text'] = confusion_matrix
+        plot._selectedw['texttemplate']="%{text}"
+        plot._selectedw['textfont']={"size":text_size}
+        plot._widget.data[1]['text'] = confusion_matrix
+        plot._widget.data[1]['texttemplate'] = "%{text}"
+        plot._widget.data[1]['textfont'] = {"size":text_size}
         plot.show()
         if self.show:
             self.session.plots.attach(plot)
-
+        
     def get_conf_dict(self, recalculate=False):
         import re
         def get_best_conf(data):
@@ -500,11 +512,10 @@ class SingleClassificationEval(BaseEval):
         return pd_data
 
     def show_table_result(self, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
-        print('class level result:')
         pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
         display(pd_data)
-        print('total result:')
-        total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
+        if self.dataset.infos.get_dist().keys() != 0:
+            total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
         display(total_pd_data)
 
     def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
@@ -716,7 +727,7 @@ class SemanticSegmEval(BaseEval):
             gt_field="ground_truth",
             mask_targets=mask_targets
         )
-        for sample in dataset_view:
+        for sample in tqdm(dataset_view, leave=False, desc='add iou to sample:', delay=1):
             mask = sample.ground_truth.mask
             mask_target = sample.predictions.mask
             inter_sum = 0
@@ -766,6 +777,17 @@ class SemanticSegmEval(BaseEval):
             self.session.view = None
         self._eval(fields=fields, confidence=None, iou=None)
         plot = self.results.plot_confusion_matrix(classes)
+        confusion_matrix = plot._figure.data[1]['z']
+        text_size = int(100 / max(confusion_matrix.shape)) + 3
+        plot._figure.data[1]['text'] = confusion_matrix
+        plot._figure.data[1]['texttemplate']="%{text}"
+        plot._figure.data[1]['textfont']={"size":text_size}
+        plot._selectedw['text'] = confusion_matrix
+        plot._selectedw['texttemplate']="%{text}"
+        plot._selectedw['textfont']={"size":text_size}
+        plot._widget.data[1]['text'] = confusion_matrix
+        plot._widget.data[1]['texttemplate'] = "%{text}"
+        plot._widget.data[1]['textfont'] = {"size":text_size}
         plot.show()
 
     def get_conf_dict(self):
@@ -822,16 +844,18 @@ class AnomalyEval:
         '''
         if confidence is None:
             confidence = self.get_confidence()
+
         pd_data_class = self.class_eval2.get_table_result(fields=fields, confidence=confidence, iou=None)
         pd_data_segment = self.segment_eval.get_table_result(fields=fields, confidence=None, iou=None)
-        total_result = self.class_eval.get_total_result(fields=fields, confidence=confidence)
         pd_data_class['Pixel level'] = pd_data_segment['bad']
-        iou_index = get_iou_index(self.segment_eval.dataset_view, pd_data_segment)
-        iou = iou_index[0].item()
-        total_result['IOU'] = iou
-        total_result = total_result[['Accuracy','Hamming_distance', 'IOU', 'AUROC']]
         display(pd_data_class)
-        display(total_result)
+        if self.class_eval.dataset.infos.get_dist().keys() != 0:
+            total_result = self.class_eval.get_total_result(fields=fields, confidence=confidence)
+            iou_index = get_iou_index(self.segment_eval.dataset_view, pd_data_segment)
+            iou = iou_index[0].item()
+            total_result['IOU'] = iou
+            total_result = total_result[['Accuracy','Hamming_distance', 'IOU', 'AUROC']]
+            display(total_result)
 
     def export_error_to_dltp(self, dltp_path, confidence=None, on_select=False):
         if confidence is None:

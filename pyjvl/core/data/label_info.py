@@ -1263,11 +1263,12 @@ class BaseLabelInfoList(list):
 
     def to_dataframe(self):
         import pandas as pd
+        from tqdm.contrib import tenumerate
         base_list = ['img_idx', 'label_idx', 'label', 'score', 'split_type', 'if_predict', 'constant']
         base_dict = {}
         for key in base_list:
             base_dict[key] = []
-        for index, info in enumerate(self):
+        for index, info in tenumerate(self, leave=False, desc='Statistical Information:', delay=1):
             predict_count = 0
             for index2, (label, score) in enumerate(zip(info['labels'], info['scores'])):
                 predict_scores = [i for i in info['scores'] if i is not None]
