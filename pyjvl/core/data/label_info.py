@@ -260,7 +260,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
         regions = []
         if labels:
             h, w = self.image_size[:2]
-            regions = [box_to_rle(0, 0, w-1, h-1)]
+            regions = [box_to_rle((0, 0, w-1, h-1))]
         info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
         info.split_type = self.split_type
         info.image_size = self.image_size
