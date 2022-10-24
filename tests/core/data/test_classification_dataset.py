@@ -81,17 +81,17 @@ def test_classification_dataset_to_dltp(data_dir, tmp_path):
     dataset = ClassificationDataset.from_dltp(data_dir / 'projects/Example_Classification_Fruit.dltp')
 
     # test with the property of parent_dltp_path
-    ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
+    dataset.to_dltp(
         path=tmp_path / 'Example_Classification_Fruit_gen1.dltp',
         parent_dltp_path=data_dir / 'projects/Example_Classification_Fruit.dltp',
         image_base_path_mode=1)
 
     # test without the property of parent_dltp_path
-    ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
+    dataset.to_dltp(
         path=tmp_path / 'Example_Classification_Fruit_gen2.dltp',
         image_base_path_mode=2)
 
-    ClassificationDataset(dataset.imgs, dataset.infos).to_dltp(
+    dataset.to_dltp(
         path=tmp_path / 'Example_Classification_Fruit_gen3.dltp',
         image_base_path_mode=3)
 

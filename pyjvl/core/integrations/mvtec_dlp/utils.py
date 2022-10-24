@@ -286,9 +286,7 @@ class SqliteDltpParsing:
 
         return db_data
 
-    def parse_cls_obj(self, db_data):
-        from pyjvl.core.data.label_info import ClassificationLabelInfo
-
+    def parse_base_obj(self, db_data):
         # Take the image_base_path and make a judgment
         image_base_path = db_data['project']['image_base_path'][0]
         if image_base_path is not None:
@@ -300,45 +298,50 @@ class SqliteDltpParsing:
         imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
                 if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
+
         labelclasses_name = db_data['labelclasses']['name']
-        labelclass_id = db_data['image_labels']['labelclass_id']
         labelclasses_id = db_data['labelclasses']['id']
         labelclasses_id2name = {}
         for idx in range(len(labelclasses_id)):
             lcid = labelclasses_id[idx]
             labelclasses_id2name[lcid] = labelclasses_name[idx]
 
-        all_labels = [labelclasses_id2name[i] for i in labelclass_id]
-        all_imgs_id = db_data['images']['id']
+        return imgs, labelclasses_id2name
+    def parse_cls_obj(self, db_data):
+        from pyjvl.core.data.label_info import ClassificationLabelInfo
+
+        imgs, labelclasses_id2name = self.parse_base_obj(db_data)
+        images_labels_labelclass_id = db_data['image_labels']['labelclass_id']
+        images_labels_image_id = db_data['image_labels']['image_id']
+        imgs_id_list = db_data['images']['id']
+        all_labels = []
+        for img_id in imgs_id_list:
+            if img_id in images_labels_image_id:
+                label_id = images_labels_image_id.index(img_id)
+                label_name = labelclasses_id2name[images_labels_labelclass_id[label_id]]
+                all_labels.append(label_name)
+            else:
+                all_labels.append('no_label')
         image_splits_mapping_type = db_data['image_splits_mapping']['type']
         image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
         infos = []
-        for idx in range(len(all_imgs_id)):
+        for idx in range(len(imgs_id_list)):
             single_img_info = {}
             single_img_info['labels'] = [all_labels[idx]]
-            if len(image_splits_mapping_type) > 0 and all_imgs_id[idx] in image_splits_mapping_iid:
+            if len(image_splits_mapping_type) > 0 and imgs_id_list[idx] in image_splits_mapping_iid:
                 single_img_info = ClassificationLabelInfo(single_img_info)
-                iid_index = image_splits_mapping_iid.index(all_imgs_id[idx])
+                iid_index = image_splits_mapping_iid.index(imgs_id_list[idx])
                 single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
             infos.append(single_img_info)
-
         return imgs, infos
 
     def parse_det_obj(self, db_data, rotate=False):
         from ..mvtec_dlp.region_blob import obj_from_region_blob
         from pyjvl.core.data.label_info import ObjDetectionLabelInfo, ObjDetectionOrientedLabelInfo
 
-        # Take the image_base_path and make a judgment
-        image_base_path = db_data['project']['image_base_path'][0]
-        if image_base_path is not None:
-            if image_base_path.startswith('file:'):
-                image_base_path = Path(image_base_path).relative_to('file:')
-            else:
-                image_base_path = Path(image_base_path)
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
-                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
-                for img_path in db_data['images']['url']]
+        imgs, labelclasses_id2name = self.parse_base_obj(db_data)
+
         labelclasses_name = db_data['labelclasses']['name']
         labelclasses_id = db_data['labelclasses']['id']
         labels_labelclass_id = db_data['labels']['labelclass_id']
@@ -346,6 +349,7 @@ class SqliteDltpParsing:
         for idx in range(len(labelclasses_id)):
             lcid = labelclasses_id[idx]
             labelclass_id2name[lcid] = labelclasses_name[idx]
+
         imgs_id_list = db_data['images']['id']
         all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
         all_bboxes = db_data['labels']['region']
@@ -404,25 +408,11 @@ class SqliteDltpParsing:
         from ..mvtec_dlp.region_blob import obj_from_region_blob
         from pyjvl.core.data.label_info import SemanticSegmLabelInfo, InstanceSegmLabelInfo
 
-        # Take the image_base_path and make a judgment
-        image_base_path = db_data['project']['image_base_path'][0]
-        if image_base_path is not None:
-            if image_base_path.startswith('file:'):
-                image_base_path = Path(image_base_path).relative_to('file:')
-            else:
-                image_base_path = Path(image_base_path)
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
-                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
-                for img_path in db_data['images']['url']]
+        imgs, labelclasses_id2name = self.parse_base_obj(db_data)
+
         imgs_id_list = db_data['images']['id']
-        labelclasses_name = db_data['labelclasses']['name']
-        labelclasses_id = db_data['labelclasses']['id']
-        labelclass_id2name = {}
-        for idx in range(len(labelclasses_id)):
-            lcid = labelclasses_id[idx]
-            labelclass_id2name[lcid] = labelclasses_name[idx]
         labels_labelclass_id = db_data['labels']['labelclass_id']
-        all_labels = [labelclass_id2name[i] for i in labels_labelclass_id]
+        all_labels = [labelclasses_id2name[i] for i in labels_labelclass_id]
         all_region = db_data['labels']['region']
         labels_img_id_list = db_data['labels']['image_id']
         image_splits_mapping_type = db_data['image_splits_mapping']['type']
@@ -476,6 +466,39 @@ class SqliteDltpParsing:
 
         return imgs, infos
 
+    def parse_anomaly_obj(self, db_data):
+        from pyjvl.core.data.label_info import AnomalyLabelInfoList, ClassificationLabelInfo
+
+        imgs, labelclasses_id2name = self.parse_base_obj(db_data)
+        images_labels_labelclass_id = db_data['image_labels']['labelclass_id']
+        images_labels_image_id = db_data['image_labels']['image_id']
+        labels_region = db_data['labels']['region']
+        imgs_id_list = db_data['images']['id']
+        all_labels = []
+        for img_id in imgs_id_list:
+            if img_id in images_labels_image_id:
+                label_id = images_labels_image_id.index(img_id)
+                label_name = labelclasses_id2name[images_labels_labelclass_id[label_id]]
+                all_labels.append(label_name)
+            else:
+                all_labels.append('no_label')
+        image_splits_mapping_type = db_data['image_splits_mapping']['type']
+        image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
+
+        infos = []
+        for idx in range(len(imgs_id_list)):
+            single_img_info = {}
+            single_img_info['labels'] = [all_labels[idx]]
+            if len(image_splits_mapping_type) > 0 and imgs_id_list[idx] in image_splits_mapping_iid:
+                if len(labels_region) == 0:
+                    single_img_info = ClassificationLabelInfo(single_img_info)
+                else:
+                    single_img_info = AnomalyLabelInfoList(single_img_info)
+                iid_index = image_splits_mapping_iid.index(imgs_id_list[idx])
+                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
+            infos.append(single_img_info)
+        return imgs, infos
+
     def to_dataset(self):
         #  做判断，如果是检测，分割，分类，分别执行对应的文件
         db_data = self.obj_from_dltp()
@@ -495,6 +518,9 @@ class SqliteDltpParsing:
 
         if 'INSTANCE_SEGMENTATION_RECT1' == method:
             return self.parse_seg_obj(db_data, polygon=True)
+
+        if 'ANOMALY_DETECTION' == method:
+            return self.parse_anomaly_obj(db_data)
 
 
 class SqliteDltpGenerator:
@@ -1186,7 +1212,7 @@ class SqliteDltpGenerator:
         # Check whether a label is added
         for info in infos:
             for label in info['labels']:
-                if label not in all_labelclasses_name:
+                if (label not in all_labelclasses_name) and (label != 'no_label'):
                     all_labelclasses_name.append(label)
         all_labelclasses_name = sorted(all_labelclasses_name)
 
@@ -1207,17 +1233,18 @@ class SqliteDltpGenerator:
             imageid_labelclassesid_map[final_labelclasses_name[idx]] = final_labelclasses_id[idx]
 
         image_splits_mapping_type = []
-        image_labels_labelclas_id = []
+        image_labels_labelclass_id = []
         for info in infos:
             image_splits_mapping_type.append(SPLITS2IMAGE_MAPPING_DICT[info.split_type])
             for idx in range(len(info['labels'])):
-                image_labels_labelclas_id.append(imageid_labelclassesid_map[info['labels'][idx]])
+                if info['labels'] != ['no_label']:
+                    image_labels_labelclass_id.append(imageid_labelclassesid_map[info['labels'][idx]])
 
         creation_time = int(time.time())
         modification_time = int(time.time())
         name = "Classification_" + str(os.path.basename(image_base_path))
 
-        return images_pid, images_url, images_extra_data, image_labels_labelclas_id, image_splits_mapping_type, \
+        return images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
             final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
             creation_time, modification_time, name
 

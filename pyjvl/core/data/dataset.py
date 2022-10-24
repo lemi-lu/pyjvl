@@ -404,6 +404,7 @@ class BaseDataset:
             return item
 
         NAME_MATCH = {
+            'ANOMALY_DETECTION': 'AnomalyDataset',
             'CLASSIFICATION': 'ClassificationDataset',
             'OBJECT_DETECTION': 'ObjDetectionDataset',
             'OBJECT_DETECTION_RECT2': 'ObjDetectionOrientedDataset',
