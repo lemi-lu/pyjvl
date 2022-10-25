@@ -910,3 +910,18 @@ class AnomalyDataset(SemanticSegmDataset):
 
     def eval(self):
         return AnomalyEval(self)
+
+    def random_split(self, train_pct=0.6, train_only_good=True):
+        '''
+        The data set will be divided into three parts: train | val
+        val_pct is decided by train_pct: val_pct = 1 - train_pct
+        train_only_good (bool): is only train good pictures?
+        '''
+        assert train_pct <= 1.0
+        val_pct = 1.0 - train_pct
+        self.infos.random_split(train_pct=train_pct, val_pct=val_pct)
+        if train_only_good:
+            for info in self.infos:
+                if info['labels']:
+                    info.split_type = 'val'
+

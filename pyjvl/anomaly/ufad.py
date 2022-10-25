@@ -86,6 +86,7 @@ class UFAD(GeneralModel):
                  optimizer: str = "Adam",
                  early_stop_patience_steps: int = 4000,
                  min_score_ok_percent: float = 99.8,
+                 train_data_resampling_ratio: float = 1.0,
                  **kwargs) -> None:
         '''
         backbone (str): timm backbone, see UFAD.available_backbones()
@@ -98,6 +99,7 @@ class UFAD(GeneralModel):
         early_stop_patience_steps (int): number of training step if model loss not
                     reduce then traning need stop.
         min_score_ok_percent (float): ok percent for calculate min score
+        train_data_resampling_ratio (float): resampling training dataset for data augmentation
         '''
         self.save_hyperparameters()
 
@@ -162,7 +164,15 @@ class UFAD(GeneralModel):
         ng_ori_features = []
         first_batch = True
         with torch.no_grad():
-            for batch_img, batch_target in tqdm(dataloader, desc=f'{prefix} Extract Features:'):
+            total_cnt = int(self.hparams.train_data_resampling_ratio * len(dataloader))
+            dl_iter = iter(dataloader)
+            for _ in trange(total_cnt, desc=f'{prefix} Extract Features:'):
+                try:
+                    batch_img, batch_target = next(dl_iter)
+                except StopIteration:
+                    dl_iter = iter(dataloader)
+                    batch_img, batch_target = next(dl_iter)
+
                 img_shape = batch_img.shape[2:]
                 batch_img = batch_img.to(self.device)
                 batch_feature = self._extract_ori_feature(batch_img)

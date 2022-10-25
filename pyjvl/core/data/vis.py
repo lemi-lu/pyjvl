@@ -184,26 +184,54 @@ class DatasetVis:
         self.splitset = ['train', 'val', 'test']
         self.selected_splitset = self.splitset
         self.labelset = dataset.labelset()
-        self.selected_labelset = self.labelset
+        self.ground_truth_selected_labelset = self.labelset
+        self.predict_selected_labelset = self.labelset
+        self.score_threshold = 0.0
         self._rendor()
 
     def _get_config_widgets(self):
-        from ipywidgets import widgets
+        from ipywidgets import widgets, Layout
 
+        layout=Layout(height='auto', width='240px', margin="0px")
         self.splitset_selector = widgets.SelectMultiple(
             options=self.splitset,
             value=self.selected_splitset,
             rows=len(self.splitset),
             description='Split Set',
             disabled=False,
+            layout=layout,
         )
 
-        self.labelset_selector = widgets.SelectMultiple(
+        self.ground_truth_labelset_selector = widgets.SelectMultiple(
             options=self.labelset,
-            value=self.selected_labelset,
+            value=self.ground_truth_selected_labelset,
             rows=7,
-            description='Label Set',
-            disabled=False
+            description='GroundTruth:',
+            disabled=False,
+            layout=layout,
+        )
+
+        self.predict_labelset_selector = widgets.SelectMultiple(
+            options=self.labelset,
+            value=self.predict_selected_labelset,
+            rows=7,
+            description='Predict:',
+            disabled=False,
+            layout=layout,
+        )
+
+        self.score_threshold_selector = widgets.FloatSlider(
+            value=self.score_threshold,
+            min=0,
+            max=1.0,
+            step=0.05,
+            description='Socre:',
+            disabled=False,
+            continuous_update=False,
+            orientation='horizontal',
+            readout=True,
+            readout_format='f',
+            layout=layout,
         )
 
         self.transform_selector = widgets.Select(
@@ -211,7 +239,8 @@ class DatasetVis:
             value=self.selected_transform,
             rows=3,
             description='Transform:',
-            disabled=False
+            disabled=False,
+            layout=layout,
         )
 
         self.cols_selector = widgets.IntSlider(
@@ -224,7 +253,8 @@ class DatasetVis:
             continuous_update=False,
             orientation='horizontal',
             readout=True,
-            readout_format='d'
+            readout_format='d',
+            layout=layout,
         )
 
         self.rows_selector = widgets.IntSlider(
@@ -237,7 +267,8 @@ class DatasetVis:
             continuous_update=False,
             orientation='horizontal',
             readout=True,
-            readout_format='d'
+            readout_format='d',
+            layout=layout,
         )
 
         self.size_selector = widgets.IntSlider(
@@ -250,31 +281,39 @@ class DatasetVis:
             continuous_update=False,
             orientation='horizontal',
             readout=True,
-            readout_format='d'
+            readout_format='d',
+            layout=layout,
         )
 
         self.syncaxes_selector = widgets.Checkbox(
             value=self.sync_axes,
             description='SyncAxes',
             disabled=False,
-            indent=True
+            indent=True,
+            layout=layout,
         )
 
+        _layout = Layout(height='auto', margin="0px")
         return widgets.HBox([widgets.VBox([self.cols_selector, self.rows_selector,
-            self.size_selector, self.syncaxes_selector]),
-            widgets.VBox([self.splitset_selector, self.transform_selector]),
-            self.labelset_selector])
+            self.size_selector, self.syncaxes_selector], layout=_layout),
+            widgets.VBox([self.splitset_selector, self.transform_selector], layout=_layout),
+            self.ground_truth_labelset_selector,
+            widgets.VBox([self.predict_labelset_selector, self.score_threshold_selector], layout=_layout)], layout=_layout)
 
     def _select_dataset(self):
         def _filter_func(item):
-            info = item['info'].get_ground_truth_info()
-            if info.split_type not in self.selected_splitset:
+            ground_truth_info = item['info'].get_ground_truth_info()
+            predict_info = item['info'].get_predict_info()
+            if ground_truth_info.split_type not in self.selected_splitset:
                 return False
-            labels = info['labels'] if info['labels'] else ['background']
-            if set(labels) & set(self.selected_labelset):
+            ground_truth_labels = ground_truth_info['labels'] if ground_truth_info['labels'] else ['background']
+            predict_labels = predict_info['labels'] if predict_info['labels'] else ['background']
+            if (set(ground_truth_labels) & set(self.ground_truth_selected_labelset) and
+                set(predict_labels) & set(self.predict_selected_labelset)):
                 return True
             return False
         dataset = self.dataset.filter_by_func(_filter_func)
+        dataset.infos = dataset.infos.filter(lambda item: True if item['score'] is None else item['score'] > self.score_threshold)
         if self.selected_transform == 'Without Transform':
             dataset.set_numpy_tfms([], [])
             dataset.set_tensor_tfms([], [])
@@ -287,8 +326,10 @@ class DatasetVis:
             self.size = self.size_selector.value
             self.sync_axes = self.syncaxes_selector.value
             self.selected_transform = self.transform_selector.value
-            self.selected_labelset = self.labelset_selector.value
+            self.ground_truth_selected_labelset = self.ground_truth_labelset_selector.value
+            self.predict_selected_labelset = self.predict_labelset_selector.value
             self.selected_splitset = self.splitset_selector.value
+            self.score_threshold = self.score_threshold_selector.value
             dataset = self._select_dataset()
             if dataset.imgs != self.selected_dataset.imgs:
                 self.idx = 0
