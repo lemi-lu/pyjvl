@@ -915,6 +915,8 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         '''
         info = super().from_sample(sample, dataset_info)
         mask = sample.ground_truth.mask
+        mask = cv2.resize(mask, (mask.shape[1] * 4, mask.shape[0] * 4),
+                          interpolation=cv2.INTER_NEAREST)
         labels, regions = info.from_mask(mask, dataset_info.labelset)
         for label, region in zip(labels, regions):
             info.append({'label': label, 'region': region})
@@ -935,9 +937,15 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         else:
             sample['conf'] = np.max(np.array(predict_info['scores'])).item()
         ground_truth_mask = ground_truth_info.to_mask(dataset_info.labelset)
+        ground_truth_mask = cv2.resize(ground_truth_mask,
+                                       (int(ground_truth_mask.shape[1] / 4), int(ground_truth_mask.shape[0] / 4)),
+                                       interpolation=cv2.INTER_NEAREST)
         sample['labels'] = self['labels']
         sample['ground_truth'] = fo.Segmentation(mask=ground_truth_mask)
         predict_mask = predict_info.to_mask(dataset_info.labelset)
+        predict_mask = cv2.resize(predict_mask,
+                                  (int(predict_mask.shape[1] / 4), int(predict_mask.shape[0] / 4)),
+                                  interpolation=cv2.INTER_NEAREST)
         sample["predictions"] = fo.Segmentation(mask=predict_mask)
         return sample
 
