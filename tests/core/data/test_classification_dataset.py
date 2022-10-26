@@ -77,30 +77,37 @@ def test_classification_dataset_from_dltp(dltp_dir):
     assert dataset.infos[2].split_type == 'train'
 
 
-def test_classification_dataset_to_dltp(data_dir, tmp_path):
+def test_classification_dataset_to_dltp(data_dir):
     dataset = ClassificationDataset.from_dltp(data_dir / 'projects/Example_Classification_Fruit.dltp')
 
-    # # test with the property of parent_dltp_path
+    # test with the property of parent_dltp_path
+    gen_path1 = data_dir / 'Example_Classification_Fruit_gen1.dltp'
     dataset.to_dltp(
-        path=tmp_path / 'Example_Classification_Fruit_gen1.dltp',
+        path=gen_path1,
         parent_dltp_path=data_dir / 'projects/Example_Classification_Fruit.dltp',
         image_base_path_mode=1)
+    os.remove(gen_path1)
 
     # test without the property of parent_dltp_path
+    gen_path2 = data_dir / 'Example_Classification_Fruit_gen2.dltp'
     dataset.to_dltp(
-        path=tmp_path / 'Example_Classification_Fruit_gen2.dltp',
+        path=gen_path2,
         image_base_path_mode=2)
+    os.remove(gen_path2)
 
+    gen_path3 = data_dir / 'Example_Classification_Fruit_gen3.dltp'
     dataset.to_dltp(
-        path=tmp_path / 'Example_Classification_Fruit_gen3.dltp',
+        path=gen_path3,
         image_base_path_mode=3)
+    os.remove(gen_path3)
 
     # Tests the new split_type attribute function
-    new_path = tmp_path / 'Example_Classification_Fruit_gen4.dltp'
-    dataset.to_dltp(new_path)
-    new_dataset = ClassificationDataset.from_dltp(new_path)
+    gen_path4 = data_dir / 'Example_Classification_Fruit_gen4.dltp'
+    dataset.to_dltp(gen_path4)
+    new_dataset = ClassificationDataset.from_dltp(gen_path4)
     assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
     assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type
+    os.remove(gen_path4)
 
 
 def test_classification_dataset_numpy_tfms(imgs_dir):

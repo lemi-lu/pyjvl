@@ -24,30 +24,37 @@ def test_objdetection_dataset_from_dltp(dltp_dir):
     assert total_labels_num == 100
 
 
-def test_objdetection_dataset_to_dltp(data_dir, tmp_path):
+def test_objdetection_dataset_to_dltp(data_dir):
     dataset = ObjDetectionDataset.from_dltp(data_dir / 'projects/Example_ObjDetection_PillBags.dltp')
 
     # test with the property of parent_dltp_path
-    ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_ObjDetection_PillBags_gen1.dltp',
+    gen_path1 = data_dir / 'Example_ObjDetection_PillBags_gen1.dltp'
+    dataset.to_dltp(
+        path=gen_path1,
         parent_dltp_path=data_dir / 'projects/Example_ObjDetection_PillBags.dltp',
         image_base_path_mode=1)
+    os.remove(gen_path1)
 
     # test without the property of parent_dltp_path
-    ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_ObjDetection_PillBags_gen2.dltp',
+    gen_path2 = data_dir / 'Example_ObjDetection_PillBags_gen2.dltp'
+    dataset.to_dltp(
+        path=gen_path2,
         image_base_path_mode=2)
+    os.remove(gen_path2)
 
-    ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(
-        path=tmp_path / 'Example_ObjDetection_PillBags_gen3.dltp',
+    gen_path3 = data_dir / 'Example_ObjDetection_PillBags_gen3.dltp'
+    dataset.to_dltp(
+        path=gen_path3,
         image_base_path_mode=3)
+    os.remove(gen_path3)
 
     # Tests the new split_type attribute function
-    # new_path = tmp_path / 'Example_ObjDetection_PillBags_gen4.dltp'
-    # ObjDetectionDataset(dataset.imgs, dataset.infos).to_dltp(new_path)
-    # new_dataset = ObjDetectionDataset.from_dltp(new_path)
-    # assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
-    # assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type
+    gen_path4 = data_dir / 'Example_ObjDetection_PillBags_gen4.dltp'
+    dataset.to_dltp(gen_path4)
+    new_dataset = ObjDetectionDataset.from_dltp(gen_path4)
+    assert dataset.infos[0].split_type == new_dataset.infos[0].split_type
+    assert dataset.infos[-1].split_type == new_dataset.infos[-1].split_type
+    os.remove(gen_path4)
 
 
 def test_objdetection_dataset_numpy_tfms(data_dir):

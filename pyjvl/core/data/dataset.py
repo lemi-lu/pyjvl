@@ -453,14 +453,14 @@ class BaseDataset:
                             3 : absolute image base path
         """
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
-        #
-        # imgs_common_path = os.path.commonpath(self.imgs)
-        # try:
-        #     os.path.commonpath([path, imgs_common_path])
-        # except ValueError:
-        #     exit("""imgs_path and save_path don't have the same drive\n
-        #     Please re-enter the path and save the same root path as the image path\n
-        #     Image Path Example: %s""" % imgs_common_path)
+
+        imgs_common_path = os.path.commonpath(self.imgs)
+        try:
+            os.path.commonpath([path, imgs_common_path])
+        except ValueError:
+            exit("""imgs_path and save_path don't have the same drive\n
+            Please re-enter the path and save the same root path as the image path\n
+            Image Path Example: %s""" % imgs_common_path)
 
         os.makedirs(os.path.dirname(path), mode=551, exist_ok=True)
         infos = self.infos.get_ground_truth_infos()
