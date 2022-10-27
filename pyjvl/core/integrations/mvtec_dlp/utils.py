@@ -298,6 +298,7 @@ class SqliteDltpParsing:
         imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
                 if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
                 for img_path in db_data['images']['url']]
+        imgs = [Path(str(img_path)) for img_path in imgs]
 
         labelclasses_name = db_data['labelclasses']['name']
         labelclasses_id = db_data['labelclasses']['id']
