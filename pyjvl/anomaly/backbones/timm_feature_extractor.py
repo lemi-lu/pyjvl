@@ -2,7 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
-from functools import partial
+from functools import partial, cache
 from typing import Tuple, List
 
 import timm
@@ -23,6 +23,7 @@ def remove_last_active_layer(m: nn.Module):
         m._modules[keys[-1]] = nn.Identity()
 
 
+@cache
 def _fn_timm_feature_extractor(name: str,
                  in_chans=3,
                  out_indices=(3,),

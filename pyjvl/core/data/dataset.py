@@ -331,6 +331,55 @@ class BaseDataset:
             data.infos.clear()
         return data
 
+    def to_sub_datset(self, subset_folder, roi_dltp, roi_align=None):
+        '''
+        subset_folder (str): /path/of/sub_dataset_folder/
+                sub_dataset_folder:
+                    ├── roi1
+                    │   ├── images
+                    │   │   ├── a.jpg
+                    │   │   └── b.jpb
+                    │   ├── info.yaml
+                    │   └── projects
+                    │       └── roi1_classification.dltp
+                    └── roi2
+
+        roi_dltp (str): /path/of/roi.dltp (ObjDetectionOriented)
+        roi_align (callable): for get offset and roate angle
+        '''
+        subset_folder = Path(subset_folder)
+        roi = ObjDetectionOrientedDataset.from_dltp(roi_dltp)
+
+        # each roi should have a different name
+        assert len(roi['labels']) == len(set(roi['labels']))
+
+        all_sub_imgs = {roi_name: [] for roi_name in roi['labels']}
+        all_sub_infos = {roi_name: [] for roi_name in roi['labels']}
+        # TODO:
+        # all_sub_offset_infos = {roi_name: {} for roi_name in roi['labels']}
+        for img_path, info in tqdm(zip(self.imgs, self.infos)):
+            for roi_name, roi_rot_box in zip(roi['labels'], roi['rot_boxes']):
+                # TODO:
+                # xy_off, angle_off = roi_align(img_path)
+                # all_sub_offset_infos[roi_name][img_path] = (xy_off, angle_off)
+                sub_img_path = subset_folder / roi_name / 'images' / img_path.name
+                img = open_img(img_path)
+                new_img = Perspective(roi_rot_box).tfm_img(img)
+                save_img(new_img, sub_img_path)
+                all_sub_imgs[roi_name].append(sub_img_path)
+                sub_info = info.to_sub_info(roi_rot_box)
+                all_sub_infos[roi_name].append(sub_info)
+
+        for roi_name in roi['labels']:
+            sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
+            sub_data.to_dltp(subset_folder / roi_name / 'projects' / roi_name + '.dltp')
+            # TODO:
+            # obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
+
+    @classmethod
+    def from_sub_dataset(cls, subset_folder):
+        pass
+
     def clean_predict_infos(self):
         ''' clean predict infos from dataset infos
         '''
@@ -663,6 +712,7 @@ class BaseDataset:
             self.show_interactive_chart()
 
     def show_interactive_chart(self):
+        from IPython.display import display
         pdata = self.infos.to_dataframe()
         labelset = pdata['label'].unique().tolist()
         plot = get_interactive_tab(labelset, pdata, self.infos[0].image_size)

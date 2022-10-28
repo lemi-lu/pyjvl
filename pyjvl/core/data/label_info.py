@@ -176,6 +176,9 @@ class BaseLabelInfo(dict):
                 raise Exception("the number of labels and those of values not match!"
                                 "\nplease check your label info carefully")
 
+    def to_sub_info(self, rot_box_roi):
+        raise NotImplementedError
+
 
 class ClassificationLabelInfo(BaseLabelInfo):
     '''
@@ -265,6 +268,9 @@ class ClassificationLabelInfo(BaseLabelInfo):
         info.split_type = self.split_type
         info.image_size = self.image_size
         return info
+
+    def to_sub_info(self, rot_box_roi):
+        return self
 
 
 class ObjDetectionLabelInfo(BaseLabelInfo):
@@ -484,6 +490,17 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             if l < 0 or t < 0 or r < 0 or b < 0 or (r-l) <= 0 or (b-t) <= 0:
                 raise Exception("the position of bounding box is incorrect!"
                                 "\nplease check your box info carefully")
+
+    def to_sub_info(self, rot_box_roi):
+        new_info = self.__class__()
+        for item in self:
+            xywh = ltrb_to_xywh(item['box'])
+            rot_box = xywh + [0]
+            if calc_rot_box_iou(rot_box_roi, rot_box) > 0.1:
+                item = deepcopy(item)
+                item['box'] = Perspective(rot_box_roi).tfm_box(item['box'])
+                new_info += item
+        return new_info
 
 
 class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
