@@ -347,8 +347,10 @@ class BaseDataset:
         roi_dltp (str): /path/of/roi.dltp (ObjDetectionOriented)
         roi_align (callable): for get offset and roate angle
         '''
+        from pyjvl.core.utilities.perspective import Perspective
+
         subset_folder = Path(subset_folder)
-        roi = ObjDetectionOrientedDataset.from_dltp(roi_dltp)
+        roi = ObjDetectionOrientedDataset.from_dltp(roi_dltp).infos[0]
 
         # each roi should have a different name
         assert len(roi['labels']) == len(set(roi['labels']))
@@ -364,6 +366,7 @@ class BaseDataset:
                 # all_sub_offset_infos[roi_name][img_path] = (xy_off, angle_off)
                 sub_img_path = subset_folder / roi_name / 'images' / img_path.name
                 img = open_img(img_path)
+
                 new_img = Perspective(roi_rot_box).tfm_img(img)
                 save_img(new_img, sub_img_path)
                 all_sub_imgs[roi_name].append(sub_img_path)
@@ -372,7 +375,7 @@ class BaseDataset:
 
         for roi_name in roi['labels']:
             sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
-            sub_data.to_dltp(subset_folder / roi_name / 'projects' / roi_name + '.dltp')
+            sub_data.to_dltp(subset_folder / roi_name / 'projects' / (roi_name + '.dltp'))
             # TODO:
             # obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
 

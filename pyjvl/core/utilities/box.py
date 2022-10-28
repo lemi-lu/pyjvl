@@ -53,20 +53,10 @@ def real_to_scale(box, img_shape):
         return new_polygon
 
 
-def rot_box_to_polygon(rot_box):
+def rot_box_to_polygon(rot_box, flag=True):
     '''
     transform rot_box to polygon
     '''
-    x,y,w,h,r = rot_box
-    rad = math.radians(r)
-    p0x = x + 0.5 * w * math.cos(rad - 0.02)
-    p0y = y - 0.5 * w * math.sin(rad - 0.02)
-    p1x = x + 0.5 * 1.04 * w * math.cos(rad)
-    p1y = y - 0.5 * 1.04 * w * math.sin(rad)
-    p2x = x + 0.5 * w * math.cos(rad + 0.02)
-    p2y = y - 0.5 * w * math.sin(rad + 0.02)
-    direct_points = [(p0x, p0y), (p1x, p1y), (p2x, p2y)]
-
     polygon = []
     center = np.array([rot_box[0], rot_box[1]])
     wh = np.array([rot_box[2], rot_box[3]])
@@ -86,7 +76,17 @@ def rot_box_to_polygon(rot_box):
     new_point_list = (point_list - center) @ rot_mat + center
     for point in new_point_list:
         polygon.append(tuple(point))
-    polygon = polygon[:3] + direct_points + polygon[3:]
+    if flag:
+        x, y, w, h, r = rot_box
+        rad = math.radians(r)
+        p0x = x + 0.5 * w * math.cos(rad - 0.02)
+        p0y = y - 0.5 * w * math.sin(rad - 0.02)
+        p1x = x + 0.5 * 1.04 * w * math.cos(rad)
+        p1y = y - 0.5 * 1.04 * w * math.sin(rad)
+        p2x = x + 0.5 * w * math.cos(rad + 0.02)
+        p2y = y - 0.5 * w * math.sin(rad + 0.02)
+        direct_points = [(p0x, p0y), (p1x, p1y), (p2x, p2y)]
+        polygon = polygon[:3] + direct_points + polygon[3:]
     return polygon
 
 

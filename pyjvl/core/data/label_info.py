@@ -4,6 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 import random
 from copy import deepcopy
+from pyjvl.core.utilities.perspective import Perspective
 
 import numpy as np
 
@@ -493,13 +494,14 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
 
     def to_sub_info(self, rot_box_roi):
         new_info = self.__class__()
-        for item in self:
+        for i in range(len(self['labels'])):
+            item = self[i]
             xywh = ltrb_to_xywh(item['box'])
             rot_box = xywh + [0]
             if calc_rot_box_iou(rot_box_roi, rot_box) > 0.1:
                 item = deepcopy(item)
                 item['box'] = Perspective(rot_box_roi).tfm_box(item['box'])
-                new_info += item
+                new_info.append(item)
         return new_info
 
 
