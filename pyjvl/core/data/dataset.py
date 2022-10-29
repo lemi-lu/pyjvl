@@ -359,7 +359,7 @@ class BaseDataset:
         all_sub_infos = {roi_name: [] for roi_name in roi['labels']}
         # TODO:
         # all_sub_offset_infos = {roi_name: {} for roi_name in roi['labels']}
-        for img_path, info in tqdm(zip(self.imgs, self.infos)):
+        for img_path, info in zip(tqdm(self.imgs), self.infos):
             for roi_name, roi_rot_box in zip(roi['labels'], roi['rot_boxes']):
                 # TODO:
                 # xy_off, angle_off = roi_align(img_path)
@@ -514,7 +514,7 @@ class BaseDataset:
             Please re-enter the path and save the same root path as the image path\n
             Image Path Example: %s""" % imgs_common_path)
 
-        os.makedirs(os.path.dirname(path), mode=551, exist_ok=True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         infos = self.infos.get_ground_truth_infos()
         SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode)
 
