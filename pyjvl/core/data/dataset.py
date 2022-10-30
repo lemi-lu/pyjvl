@@ -957,6 +957,8 @@ class AnomalyDataset(SemanticSegmDataset):
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
         imgs, infos = SqliteDltpParsing(path).to_dataset()
+        if method == 'ANOMALY_DETECTION':
+            infos = ClassificationLabelInfoList(infos)
         for i, img in enumerate(imgs):
             infos[i].image_size = get_img_shape(img)
             infos[i] = infos[i].to_anomaly()
