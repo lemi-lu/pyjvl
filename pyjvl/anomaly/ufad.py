@@ -383,6 +383,16 @@ class UFAD(GeneralModel):
             dataset.infos[i] = info + pred_info
         return dataset
 
+    def load_state_dict(self, state_dict, strict: bool = True):
+        super().load_state_dict(state_dict, strict=False)
+
+    def state_dict(self, *args, destination=None, prefix='', keep_vars=False):
+        feature_extractor = self.feature_extractor
+        self.feature_extractor = None
+        state_dict = super().state_dict(*args, destination=destination, prefix=prefix, keep_vars=keep_vars)
+        self.feature_extractor = feature_extractor
+        return state_dict
+
 
 class _CustomFitLoop(FitLoop):
     def run(self):

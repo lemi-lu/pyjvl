@@ -589,7 +589,7 @@ class SingleClassificationEval(BaseEval):
         return UI.show_over_miss_result()
 
     def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
-        self._check(dltp.path, on_select)
+        self._check(dltp_path, on_select)
         if confidence is None:
             confidence = self.get_confidence()
         new_imgs = []
@@ -635,7 +635,7 @@ class MultiClassificationEval(BaseEval):
         raise NotImplementedError
 
     def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
-        self._check(dltp.path, on_select)
+        self._check(dltp_path, on_select)
         if confidence is None:
             confidence = self.get_confidence()
         new_imgs = []
@@ -803,8 +803,8 @@ class SemanticSegmEval(BaseEval):
     def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
         raise NotImplementedError
 
-    def export_error_to_dltp(self, dltp_path, iou=0.5, on_select=False):
-        self._check(dltp.path, on_select)
+    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+        self._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
         if on_select:
