@@ -21,19 +21,14 @@ from .utils.caliper_param import *
 __all__ = ['FindPointTool', 'FindLineTool', 'FindCircleTool']
 
 class FindPointTool(CaliperUI):
-    def __init__(self, img_path, figsize=(9, 5), adsorb_pixed=10):
-        super().__init__(img_path=img_path, figsize=figsize, adsorb_pixed=adsorb_pixed)
-        control_pts = {'center_coor': (self.img_w//2, self.img_h//2), 
-               'rotate_coor': (0, 0), 'wh_coor': (0, 0)}
+    def __init__(self, figsize=(9, 5), adsorb_pixed=10):
+        super().__init__(figsize=figsize, adsorb_pixed=adsorb_pixed)
         self.param = PyPointParam(self)
         self.result = PyPointResult()
-        self.angle = 0
-        self._set_control_pts(control_pts)
         self._c = FindPoint()
         self._c_class = FindPoint
-        self._update_shape({'name':'value'})
-        self._update_edge({'name':'value'})
-    
+        self.if_param_init = False
+
     def _update_wh_coor(self):
         t = self.angle / 180 * math.pi
         w, h = self.w, self.h
@@ -69,21 +64,37 @@ class FindPointTool(CaliperUI):
         return t
 
     def _update_shape(self, event=None):
+        '''
+        event['name'] = 'set': Modify internal and interface properties from param properties
+        event['name'] = 'value': Modify internal and param properties from internal properties
+        '''
         if event['name'] == 'set':
-            x, y, w, h, t = self.param.shape.x, self.param.shape.y, abs(self.param.shape.length1) * 2, abs(self.param.shape.length2) * 2, self.param.shape.angle
+            x, y = self.param.shape.x, self.param.shape.y
+            w, h = abs(self.param.shape.length1) * 2, abs(self.param.shape.length2) * 2
+            t = self.param.shape.angle
+
+            # set _C object param
+            sp = RotRect(x, y, w, h, t)
+            self._c.set_shape_param(sp)
+
+            # set internal param
             self.w = w
             self.h = h
-            self.angle = t
+            self.angle = t / math.pi * 180
+            control_pts = {'center_coor': (x, y), 
+                       'rotate_coor': (0, 0), 'wh_coor': (0, 0)}
+            self._set_control_pts(control_pts)
+            self._update_wh_coor()
+            self._update_rotate_coor()
+
+            # set interface param
             self._unconnect()
             self._w_width.value = w // 2
             self._w_height.value = h // 2
             self._connect()
-            self._control_pts['center_coor'] = np.array([x, y])
-            self._update_wh_coor()
-            self._update_rotate_coor()
-            self._update_shape({'name':'value'})
 
         if event['name'] == 'value':
+            # set param
             self._set = False
             self.param.shape.length1 = abs(self.w // 2)
             self.param.shape.length2 = abs(self.h // 2)
@@ -92,6 +103,7 @@ class FindPointTool(CaliperUI):
             self.param.shape.angle = self.angle / 180 * math.pi
             self._set = True
 
+            # set _C object param
             x = self._control_pts['center_coor'][0].item()
             y = self._control_pts['center_coor'][1].item()
             w = abs(self.w // 2)
@@ -99,8 +111,6 @@ class FindPointTool(CaliperUI):
             t = self.angle / 180 * math.pi
             sp = RotRect(x, y, w, h, t)
             self._c.set_shape_param(sp)
-            if self._show_result:
-                self._run(None)
 
     def _update_control_pts(self, new_pt):
         super()._update_control_pts(new_pt, update_pt=False)
@@ -163,10 +173,15 @@ class FindPointTool(CaliperUI):
         return result
 
     def _run(self, event):
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+
         self._show_result = True
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
-
         if len(self._result.edges)!=0:
             x = self._result.edges[0].x
             y = self._result.edges[0].y
@@ -186,9 +201,23 @@ class FindPointTool(CaliperUI):
                 self._run(None)
             else:
                 self.update_widget()
+    
+    def init_param(self):
+        self.param.shape._init = True
+        self.param.shape.x = self.img_w//2
+        self.param.shape.y = self.img_h//2
+        self.param.shape.angle = 0
+        self.param.shape._init = False
+        self.if_param_init = True
 
-    def show(self):
-        super().show()
+    def show(self, img):
+        super().show(img)
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+
         box_layout = widgets.Layout(display='flex',
                 flex_flow='column',
                 align_items='flex-end',
@@ -210,47 +239,62 @@ class FindPointTool(CaliperUI):
 
 
 class FindLineTool(CaliperUI):
-    def __init__(self, img_path, figsize=(9, 5), adsorb_pixed=10):
-        super().__init__(img_path=img_path, figsize=figsize, adsorb_pixed=adsorb_pixed)
-        control_pts = {'start_coor': (self.img_w*0.2, self.img_h//2), 
-               'end_coor': (self.img_w*0.8, self.img_h//2), 'wh_coor': (0, 0)}
+    def __init__(self, figsize=(9, 5), adsorb_pixed=10):
+        super().__init__(figsize=figsize, adsorb_pixed=adsorb_pixed)
         self.param = PyLineParam(self)
         self.result = PyLineResult()
-        self._set_control_pts(control_pts)
         self._c = FindLine()
         self._c_class = FindLine
-        self._update_shape({'name':'value'})
-        self._update_edge({'name':'value'})
-        self._update_fit({'name':'value'})
-        self._update_wh_coor()
+        self.if_param_init = False
 
     def _update_shape(self, event=None):
         if event['name'] == 'set':
+            # set _C object param
+            sp = FindLine.ShapeParam()
+            sp.num_measures = self.param.shape.num_measure
+            sp.length1 = abs(self.param.shape.length1)
+            sp.length2 = abs(self.param.shape.length2)
+            sp.line.x_begin = self.param.shape.x_begin
+            sp.line.y_begin = self.param.shape.y_begin
+            sp.line.x_end = self.param.shape.x_end
+            sp.line.y_end = self.param.shape.y_end
+            self._c.set_shape_param(sp)
+
+            # set internal param
+            rectangles = []
+            for rect in self._c.regions:
+                rectangles.append([rect.x, rect.y, rect.w, rect.h, rect.r])
+            self.rectangles = rectangles
             self.w = abs(self.param.shape.length1) * 2
             self.h = abs(self.param.shape.length2) * 2
+            self.num_measure = self.param.shape.num_measure
+            control_pts = {'start_coor': (self.param.shape.x_begin, self.param.shape.y_begin),
+                       'end_coor': (self.param.shape.x_end, self.param.shape.y_end), 'wh_coor': (0, 0)}
+            self._set_control_pts(control_pts)
+            self._update_wh_coor()
+
+
+            # set interface param
             self._unconnect()
             self._w_width.value = abs(self.param.shape.length1)
             self._w_height.value = abs(self.param.shape.length2)
             self._connect()
-            self.num_measures = self.param.shape.num_measures
-            self._control_pts['start_coor'] = np.array([self.param.shape.x_begin, self.param.shape.y_begin]) 
-            self._control_pts['end_coor'] = np.array([self.param.shape.x_end, self.param.shape.y_end])
-            self._update_shape({'name':'value'})
-            self._update_wh_coor()
 
         if event['name'] == 'value':
+            # set param
             self._set = False
             self.param.shape.length1 = abs(self.w // 2)
             self.param.shape.length2 = abs(self.h // 2)
-            self.param.shape.num_measures = self.num_measures
+            self.param.shape.num_measure = self.num_measure
             self.param.shape.x_begin = self._control_pts['start_coor'][0]
             self.param.shape.y_begin = self._control_pts['start_coor'][1]
             self.param.shape.x_end = self._control_pts['end_coor'][0]
             self.param.shape.y_end = self._control_pts['end_coor'][1]
             self._set = True
 
+            # set _C object param
             sp = FindLine.ShapeParam()
-            sp.num_measures = self.num_measures
+            sp.num_measures = self.num_measure
             sp.length1 = abs(self.w // 2)
             sp.length2 = abs(self.h // 2)
             sp.line.x_begin = self._control_pts['start_coor'][0]
@@ -258,12 +302,12 @@ class FindLineTool(CaliperUI):
             sp.line.x_end = self._control_pts['end_coor'][0]
             sp.line.y_end = self._control_pts['end_coor'][1]
             self._c.set_shape_param(sp)
+
+            # set internal param
             rectangles = []
             for rect in self._c.regions:
                 rectangles.append([rect.x, rect.y, rect.w, rect.h, rect.r])
             self.rectangles = rectangles
-            if self._show_result:
-                self._run(None)
 
     def _update_control_pts(self, new_pt):
         super()._update_control_pts(new_pt)
@@ -349,6 +393,13 @@ class FindLineTool(CaliperUI):
         return result
 
     def _run(self, event):
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+        self._update_fit({'name':'set'})
+
         self._show_result = True
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
@@ -365,11 +416,11 @@ class FindLineTool(CaliperUI):
             self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}'
         self.update_widget()
 
-    def _update(self, name, width, height, num_measures):
+    def _update(self, name, width, height, num_measure):
         if self._select_pt is None:
             self.w = width * 2
             self.h = height * 2
-            self.num_measures = num_measures
+            self.num_measure = num_measure
             self._update_shape({'name':'value'})
             self._update_wh_coor()
             if self._show_result:
@@ -377,8 +428,24 @@ class FindLineTool(CaliperUI):
             else:
                 self.update_widget()
 
-    def show(self):
-        super().show()
+    def init_param(self):
+        self.param.shape._init = True
+        self.param.shape.x_begin = self.img_w*0.2
+        self.param.shape.y_begin = self.img_h//2
+        self.param.shape.x_end = self.img_w*0.8
+        self.param.shape.y_end = self.img_h//2
+        self.param.shape._init = False
+        self.if_param_init = True
+
+    def show(self, img):
+        super().show(img)
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+        self._update_fit({'name':'set'})
+
         box_layout = widgets.Layout(display='flex',
                 flex_flow='column',
                 align_items='flex-end',
@@ -397,32 +464,22 @@ class FindLineTool(CaliperUI):
 
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
-                            width=self._w_width, height=self._w_height, num_measures=self._w_num)
+                            width=self._w_width, height=self._w_height, num_measure=self._w_num)
         w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
         return w_out
 
 
 class FindCircleTool(CaliperUI):
-    def __init__(self, img_path, figsize=(9, 5), adsorb_pixed=10):
-        super().__init__(img_path=img_path, figsize=figsize, adsorb_pixed=adsorb_pixed)
-        control_pts = {'start_coor': (self.img_w*0.8, self.img_h//2), 
-                       'end_coor': (self.img_w*0.2, self.img_h//2), 
-                       'middle_coor':(self.img_w//2, self.img_h*0.2), 'wh_coor': (0, 0)}
+    def __init__(self, figsize=(9, 5), adsorb_pixed=10):
+        super().__init__(figsize=figsize, adsorb_pixed=adsorb_pixed)
         self._origin_pt = np.zeros(2)
         self._origin_cpt = None
         self.result = PyCircleResult()
-        self._set_control_pts(control_pts)
         self._select_mode = 'Three_Points'
         self._c = FindCircle()
         self._c_class = FindCircle
-        self._get_vd(control_pts['middle_coor'])
-        self._update_middle()
-        self._clac_circle()
         self.param = PyCircleParam(self)
-        self._update_shape({'name':'value'})
-        self._update_edge({'name':'value'})
-        self._update_fit({'name':'value'})
-        self._update_wh_coor()
+        self.if_param_init = False
 
     def _clac_circle(self):
         p1 = self._control_pts['start_coor']
@@ -488,42 +545,67 @@ class FindCircleTool(CaliperUI):
         self._control_pts['end_coor'] = np.array([vx2, vy2])
         self._control_pts['middle_coor'] = np.array([vx3, vy3])
         self._get_vd(self._control_pts['middle_coor'])
-        self._update_shape({'name':'value'})
         self._update_wh_coor()
 
     def _update_shape(self, event=None):
         if event['name'] == 'set':
+            # set _C object param
+            sp = FindCircle.ShapeParam()
+            sp.num_measures = self.param.shape.num_measure
+            sp.length1 = abs(self.param.shape.length1)
+            sp.length2 = abs(self.param.shape.length2)
+            sp.arc.start_phi = np.deg2rad(self.param.shape.start_t)
+            sp.arc.end_phi = np.deg2rad(self.param.shape.end_t)
+            sp.arc.point_order = Arc.PointOrderPositive
+            sp.arc.x = self.param.shape.x
+            sp.arc.y = self.param.shape.y
+            sp.arc.radius = self.param.shape.radius
+            self._c.set_shape_param(sp)
+
+            # set internal param
+            rectangles = []
+            for rect in self._c.regions:
+                rectangles.append([rect.x, rect.y, rect.w, rect.h, rect.r])
+            self.rectangles = rectangles
             self.w = abs(self.param.shape.length1) * 2
             self.h = abs(self.param.shape.length2) * 2
-            self._unconnect()
-            self._w_width.value = self.param.shape.length1
-            self._w_height.value = self.param.shape.length2
-            self._connect()
+            self.num_measure = self.param.shape.num_measure
             self.start_t = self.param.shape.start_t
             self.end_t = self.param.shape.end_t
-            if self.end_t<= self.start_t:
-                self.ent_t = self.end_t+360
-                self.param.shape.end_t += 360 
+            if self.end_t <= self.start_t:
+                self.end_t += 360
             self.cx = self.param.shape.x
             self.cy = self.param.shape.y
             self.r = self.param.shape.radius
+            control_pts = {'start_coor': (0, 0), 'end_coor': (0, 0), 'middle_coor': (0, 0), 'wh_coor':(0, 0)}
+            self._set_control_pts(control_pts)
             self._recalc_control_pts()
 
+            # set interface param
+            self._unconnect()
+            self._w_width.value = self.param.shape.length1
+            self._w_height.value = self.param.shape.length2
+            self._w_num.value = self.num_measure
+            self._connect()
+
         if event['name'] == 'value':
+            # set param
             self._set = False
             self.param.shape.length1 = abs(self.w // 2)
             self.param.shape.length2 = abs(self.h // 2)
+            self.param.shape.num_measure = self.num_measure
             self.param.shape.start_t = self.start_t
-            if self.end_t<= self.start_t:
-                self.ent_t = self.end_t+360
+            if self.end_t <= self.start_t:
+                self.end_t += 360
             self.param.shape.end_t = self.end_t
             self.param.shape.x = self.cx
             self.param.shape.y = self.cy
             self.param.shape.radius = self.r
             self._set = True
-
+            
+            # set _C object param
             sp = FindCircle.ShapeParam()
-            sp.num_measures = self.num_measures
+            sp.num_measures = self.num_measure
             sp.length1 = abs(self.w // 2)
             sp.length2 = abs(self.h // 2)
             sp.arc.start_phi = np.deg2rad(self.start_t)
@@ -537,8 +619,9 @@ class FindCircleTool(CaliperUI):
             for rect in self._c.regions:
                 rectangles.append([rect.x, rect.y, rect.w, rect.h, rect.r])
             self.rectangles = rectangles
-            if self._show_result:
-                self._run(None)
+            
+            # set internal param
+            self._recalc_control_pts()
 
     def _select(self, cur_pt):
         match_better = super()._select(cur_pt)
@@ -665,6 +748,13 @@ class FindCircleTool(CaliperUI):
         return result
 
     def _run(self, event):
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+        self._update_fit({'name':'set'})
+
         self._show_result = True
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
@@ -679,20 +769,38 @@ class FindCircleTool(CaliperUI):
             self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}'
         self.update_widget()
 
-    def _update(self, name, width, height, num_measures):
+    def _update(self, name, width, height, num_measure):
         if self._select_pt is None:
             self.w = width * 2
             self.h = height * 2
-            self.num_measures = num_measures
+            self.num_measure = num_measure
             self._update_shape({'name':'value'})
-            self._update_wh_coor()
             if self._show_result:
                 self._run(None)
             else:
                 self.update_widget()
+    
+    def init_param(self):
+        self.param.shape._init = True
+        self.param.shape.x = self.img_w//2
+        self.param.shape.y = self.img_h//2
+        self.param.shape.radius = self.img_w * 0.3
+        self.param.shape.start_t = 0
+        self.param.shape.end_t = 180
+        self.param.shape._init = False
+        self.if_param_init = True
 
-    def show(self):
-        super().show()
+    def show(self, img):
+        super().show(img)
+
+        if not self.if_param_init:
+            self.init_param()
+
+        self._update_shape({'name':'set'})
+        self._update_edge({'name':'set'})
+        self._update_fit({'name':'set'})
+
+        self._w_num.min = 4
         box_layout = widgets.Layout(display='flex',
                 flex_flow='column',
                 align_items='flex-end',
@@ -711,6 +819,6 @@ class FindCircleTool(CaliperUI):
 
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
-                            width=self._w_width, height=self._w_height, num_measures=self._w_num)
+                            width=self._w_width, height=self._w_height, num_measure=self._w_num)
         w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
         return w_out

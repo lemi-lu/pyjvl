@@ -21,23 +21,11 @@ import copy
 __all__ = ['InteractiveUI', 'CaliperUI']
 
 class InteractiveUI:
-    def __init__(self, img_path, figsize=(6, 6), adsorb_pixed=10):
+    def __init__(self, figsize=(6, 6), adsorb_pixed=10):
         self._figsize = figsize
         self._adsorb_pixed = adsorb_pixed
         self._flag_on_click = False
         self._select_pt = None
-        if type(img_path) is str:
-            self.img_path = img_path
-            self.img = cv2.imread(img_path, 0)
-            self.img_w = self.img.shape[1]
-            self.img_h = self.img.shape[0]
-        elif img_path is not None:
-            self.img = img_path
-            self.img_path = None
-            self.img_w = self.img.shape[1]
-            self.img_h = self.img.shape[0]
-        else:
-            self.img = None
         self._last_time = time.time()
         self._parts = {}
 
@@ -64,7 +52,7 @@ class InteractiveUI:
                 self._auto_add_one(c, order=order)
         else:
             self._auto_add_one(curve, order=order)
-    
+
     def _auto_remove_one(self, curve):
         try:
             curve.remove()
@@ -97,8 +85,18 @@ class InteractiveUI:
     def _update(self):
         raise NotImplementedError
 
-    def show(self):
-        assert self.img is not None
+    def show(self, img):
+        if type(img) is str:
+            self.img_path = img
+            self.img = cv2.imread(self.img_path, 0)
+            self.img_w = self.img.shape[1]
+            self.img_h = self.img.shape[0]
+        else:
+            self.img = img
+            self.img_path = None
+            self.img_w = self.img.shape[1]
+            self.img_h = self.img.shape[0]
+
         self.fig, self.ax = plt.subplots(figsize=self._figsize)
         plt.connect('button_press_event', self._on_click)
         plt.connect('button_release_event', self._on_release)
@@ -208,8 +206,8 @@ class InteractiveUI:
 
 
 class CaliperUI(InteractiveUI):
-    def __init__(self, img_path, figsize=(9, 5), adsorb_pixed=10):
-        super().__init__(img_path=img_path, figsize=figsize, adsorb_pixed=adsorb_pixed)
+    def __init__(self, figsize=(9, 5), adsorb_pixed=10):
+        super().__init__(figsize=figsize, adsorb_pixed=adsorb_pixed)
         self.w = 30
         self.h = 10
         self.num_measures = 6
@@ -288,7 +286,7 @@ class CaliperUI(InteractiveUI):
 
         self._w_select = widgets.Dropdown(
             options=['all', 'first', 'last'],
-            value='first',
+            value='all',
             description='Select:',
             disabled=False,
             layout=Layout(height='auto', width='200px')
@@ -296,7 +294,7 @@ class CaliperUI(InteractiveUI):
 
         self._w_transition = widgets.Dropdown(
             options=['all', 'positive', 'negative'],
-            value='all',
+            value='positive',
             description='Transition:',
             disabled=False,
             layout=Layout(height='auto', width='200px')
@@ -373,7 +371,6 @@ class CaliperUI(InteractiveUI):
         json_dict = {}
         param_json = self.param._get_json()
         json_dict['param'] = param_json
-        json_dict['img_path'] = self.img_path
         json_dict['figsize'] = self._figsize
         json_dict['adsorb_pixed'] = self._adsorb_pixed
         with open(save_path, "w") as f:
@@ -384,9 +381,9 @@ class CaliperUI(InteractiveUI):
     def from_json(cls, json_path):
         with open(json_path, 'r') as load_f:
             load_dict = json.load(load_f)
-            fct = cls(load_dict['img_path'], figsize=load_dict['figsize'],adsorb_pixed=load_dict['adsorb_pixed'])
-            param_json = load_dict['param']
-            fct.param._load_json(param_json)
+            fct = cls(figsize=load_dict['figsize'],adsorb_pixed=load_dict['adsorb_pixed'])
+            fct.param._load_json(load_dict['param'])
+            fct.if_param_init=True
         return fct
 
     def _update_control_pts(self, new_pt, update_pt=True):
@@ -427,6 +424,14 @@ class CaliperUI(InteractiveUI):
 
     def _update_fit(self, event=None):
         if event['name'] == 'set':
+            # set _C object param
+            fp = FitParam()
+            fp.min_score = self.param.fit.min_score
+            fp.distance_threshold = self.param.fit.distance_threshold
+            fp.max_num_iterations = self.param.fit.max_num_iterations
+            self._c.set_fit_param(fp)
+            
+            # set interface param
             self._unconnect()
             self._w_min_score.value = self.param.fit.min_score
             self._w_distance_threshold.value = self.param.fit.distance_threshold
@@ -434,21 +439,40 @@ class CaliperUI(InteractiveUI):
             self._connect()
 
         if event['name'] == 'value':
+            # set param
             self._set = False
             self.param.fit.min_score = self._w_min_score.value
             self.param.fit.distance_threshold = self._w_distance_threshold.value
             self.param.fit.max_num_iterations = self._w_max_num_iterations.value
             self._set = True
+
+            # set _C object param
             fp = FitParam()
             fp.min_score = self._w_min_score.value
             fp.distance_threshold = self._w_distance_threshold.value
             fp.max_num_iterations = self._w_max_num_iterations.value
             self._c.set_fit_param(fp)
+            
             if self._show_result:
                 self._run(None)
 
     def _update_edge(self, event=None):
+        ep = self._c_class.EdgeParam()
+        select_dict = {'all':ep.SelectAll, 'first':ep.SelectFirst, 'last':ep.SelectLast}
+        transition_dict = {'all':ep.TransitionAll, 'positive':ep.TransitionPositive, 'negative':ep.TransitionNegative}
+        interpolation_dict = {'nearest neighbor':ep.InterpolationNearestNeighbor,
+                              'bicubic':ep.InterpolationBicubic, 'bilinear':ep.InterpolationBilinear}
         if event['name'] == 'set':
+            # set _C object param
+            ep = self._c_class.EdgeParam()
+            ep.sigma = self.param.edge.sigma
+            ep.threshold = self.param.edge.threshold
+            ep.transition = transition_dict[self.param.edge.transition]
+            ep.select = select_dict[self.param.edge.select]
+            ep.interpolation = interpolation_dict[self.param.edge.interpolation]
+            self._c.set_edge_param(ep)
+
+            # set interface param
             self._unconnect()
             self._w_sigma.value = self.param.edge.sigma
             self._w_threshold.value = self.param.edge.threshold
@@ -457,27 +481,28 @@ class CaliperUI(InteractiveUI):
             self._w_interpolation.value = self.param.edge.interpolation
             self._connect()
 
-        if event['name'] == 'value':
+        if event['name'] in ['value', 'index']:
+            # set param
+            select_l = ['all', 'first', 'last']
+            transition_l = ['all', 'positive', 'negative']
+            interpolation_l = ['nearest neighbor', 'bicubic', 'bilinear']
             self._set = False
             self.param.edge.sigma = self._w_sigma.value
             self.param.edge.threshold = self._w_threshold.value
-            self.param.edge.transition = self._w_transition.value
-            self.param.edge.select = self._w_select.value
-            self.param.edge.interpolation = self._w_interpolation.value
+            self.param.edge.transition = transition_l[self._w_transition.index]
+            self.param.edge.select = select_l[self._w_select.index]
+            self.param.edge.interpolation = interpolation_l[self._w_interpolation.index]
             self._set = True
 
+            # set _C object param
             ep = self._c_class.EdgeParam()
-            select_dict = {'all':ep.SelectAll, 'first':ep.SelectFirst, 'last':ep.SelectLast}
-            transition_dict = {'all':ep.TransitionAll, 'positive':ep.TransitionPositive, 
-                                'negative':ep.TransitionNegative}
-            interpolation_dict = {'nearest neighbor':ep.InterpolationNearestNeighbor, 
-                                  'bicubic':ep.InterpolationBicubic, 'bilinear':ep.InterpolationBilinear}
             ep.sigma = self._w_sigma.value
             ep.threshold = self._w_threshold.value
-            ep.transition = transition_dict[self._w_transition.value]
-            ep.select = select_dict[self._w_select.value]
-            ep.interpolation = interpolation_dict[self._w_interpolation.value]
+            ep.transition = transition_dict[self.param.edge.transition]
+            ep.select = select_dict[self.param.edge.select]
+            ep.interpolation = interpolation_dict[self.param.edge.interpolation]
             self._c.set_edge_param(ep)
+
             if self._show_result:
                 self._run(None)
 

@@ -14,9 +14,9 @@ class PyEdgeParam:
         self._init = True
         self.sigma = 1
         self.threshold = 30
-        self.transition = 'first'
+        self.transition = 'positive'
         self.select = 'all'
-        self.interpolation = 'nearest_neighbor'
+        self.interpolation = 'nearest neighbor'
         self._init = False
 
     def _get_json(self):
@@ -24,8 +24,10 @@ class PyEdgeParam:
                 'transition':self.transition, 'interpolation':self.interpolation}
 
     def _load_json(self, json):
+        self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])
+        self._init=False
 
     def __repr__(self):
         return f'sigma:{self.sigma:.2f}, threshold:{int(self.threshold)}, select:{self.select}, transition:{self.transition}, interpolation:{self.interpolation}'
@@ -50,9 +52,11 @@ class PyFitParam:
                  'max_num_iterations':self.max_num_iterations}
 
     def _load_json(self, json):
+        self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-
+        self._init=False
+        
     def __repr__(self):
         return f'min score:{self.min_score:.2f}, distance_threshold:{self.distance_threshold:.1f}, max_num_iterations:{int(self.max_num_iterations)}'
 
@@ -77,8 +81,10 @@ class PyPointShapeParam:
         return {'length1':self.length1, 'length2':self.length2, 'x':self.x, 'y':self.y, 'angle':self.angle}
 
     def _load_json(self, json):
+        self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])
+        self._init=False
 
     def __repr__(self):
         return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, point:({self.x:.2f}, {self.y:.2f}), angle:{self.angle}'
@@ -107,8 +113,10 @@ class PyLineShapeParam:
                 'y_begin':self.y_begin, 'x_end':self.x_end, 'y_end':self.y_end}
 
     def _load_json(self, json):
+        self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])
+        self._init=False
 
     def __repr__(self):
         return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, start:({self.x_begin:.2f}, {self.y_begin:.2f}), end:({self.x_end:.2f}, {self.y_end:.2f})'
@@ -138,8 +146,11 @@ class PyCircleShapeParam:
                 'radius':self.radius, 'start_t':self.start_t, 'end_t':self.end_t}
 
     def _load_json(self, json):
+        print(json)
+        self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])
+        self._init=False
 
     def __repr__(self):
         return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, x:{self.x:.1f}, y:{self.y:.1f}, radius:{self.radius:.2f}, start_phi:{self.start_t:.2f}, end_phi:{self.end_t:.2f}'
