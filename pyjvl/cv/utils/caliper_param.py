@@ -146,7 +146,6 @@ class PyCircleShapeParam:
                 'radius':self.radius, 'start_t':self.start_t, 'end_t':self.end_t}
 
     def _load_json(self, json):
-        print(json)
         self._init=True
         for attr in json.keys():
             setattr(self, attr, json[attr])

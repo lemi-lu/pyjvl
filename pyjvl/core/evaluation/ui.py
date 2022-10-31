@@ -384,7 +384,9 @@ class AnomalyConfusionUI:
         else:
             raise ValueError('Unknow Error!')
         id_index = [self.id_dict[i] for i in select_index]
-        self.e.segment_eval.session.view = self.e.segment_eval.session.dataset.select(id_index)
+        session = get_session()
+        session.view = self.e.segment_eval.session.dataset.select(id_index)
+        session.refresh()
 
     def get_trace1(self, conf_list, OK_bin, NG_bin, max_conunt, start_conf, end_conf):
         t1 = go.Scatter(

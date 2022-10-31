@@ -1,0 +1,1 @@
+{"param": {"shape": {"length1": 15.0, "length2": 16.0, "x": 171.04147727272724, "y": 156.29701802750245, "angle": 0.0}, "edge": {"sigma": 0.6, "threshold": 30.0, "select": "all", "transition": "negative", "interpolation": "bicubic"}}, "figsize": [9, 5], "adsorb_pixed": 10}
