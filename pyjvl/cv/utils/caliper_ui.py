@@ -13,7 +13,7 @@ import cv2
 import time
 import math
 import json
-from param import *
+from .caliper_param import *
 from pyjvl._C.libjvl import *
 import copy
 

@@ -10,6 +10,8 @@
                 "# config gpu visible devices",
                 "%env CUDA_VISIBLE_DEVICES=3",
                 "",
+                "%matplotlib notebook",
+                "",
                 "# import pyjvl",
                 "from pyjvl import *",
                 "",
