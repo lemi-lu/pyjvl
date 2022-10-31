@@ -81,6 +81,7 @@ class FindPointTool(CaliperUI):
             self._control_pts['center_coor'] = np.array([x, y])
             self._update_wh_coor()
             self._update_rotate_coor()
+            self._update_shape({'name':'value'})
 
         if event['name'] == 'value':
             self._set = False
