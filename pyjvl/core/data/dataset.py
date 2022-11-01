@@ -357,13 +357,13 @@ class BaseDataset:
 
         all_sub_imgs = {roi_name: [] for roi_name in roi['labels']}
         all_sub_infos = {roi_name: [] for roi_name in roi['labels']}
-        # TODO:
-        # all_sub_offset_infos = {roi_name: {} for roi_name in roi['labels']}
+        all_sub_offset_infos = {roi_name: {} for roi_name in roi['labels']}
         for img_path, info in zip(tqdm(self.imgs), self.infos):
             for roi_name, roi_rot_box in zip(roi['labels'], roi['rot_boxes']):
-                # TODO:
-                # xy_off, angle_off = roi_align(img_path)
-                # all_sub_offset_infos[roi_name][img_path] = (xy_off, angle_off)
+                x_off, y_off, angle_off = roi_align(img_path)
+                all_sub_offset_infos[roi_name][img_path] = (x_off, y_off, angle_off)
+                x,y,w,h,r = roi_rot_box
+                roi_rot_box = (x + x_off, y + y_off, w, h, r + angle_off)
                 sub_img_path = subset_folder / roi_name / 'images' / img_path.name
                 img = open_img(img_path)
 
@@ -376,8 +376,7 @@ class BaseDataset:
         for roi_name in roi['labels']:
             sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
             sub_data.to_dltp(subset_folder / roi_name / 'projects' / (roi_name + '.dltp'))
-            # TODO:
-            # obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
+            obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
 
     @classmethod
     def from_sub_dataset(cls, subset_folder):
