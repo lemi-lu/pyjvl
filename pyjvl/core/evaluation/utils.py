@@ -276,9 +276,12 @@ class EvalMultiClassifications:
             cls_index = labelset.index(cls)
             x = recall_list[:, cls_index]
             y = precision_list[:, cls_index]
+            x = np.concatenate([np.array([1]), x, np.array([0])])
+            y = np.concatenate([np.array([0]), y, np.array([1])])
             AP = self.AP(y, x)
             customdata = conf_list[:, cls_index]
-            text = np.array([cls] * len(x))
+            customdata = np.concatenate([np.array([0]), customdata, np.array([1])])
+            text = np.array([cls] * (len(x) + 2))
             hovertemplate = '<b>class: %{text}</b><br>recall: %{x:.3f}<br>precision: %{y:.3f}<br>threshold: %{customdata:.3f}<extra></extra>'
             trace = go.Scatter(x=x, y=y, name=f'{cls} (AP = {AP})', customdata=customdata, text=text, hovertemplate=hovertemplate)
             fig.add_trace(trace)

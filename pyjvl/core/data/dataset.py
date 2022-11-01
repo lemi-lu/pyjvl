@@ -511,7 +511,7 @@ class BaseDataset:
         try:
             os.path.commonpath([path, imgs_common_path])
         except ValueError:
-            exit("""imgs_path and save_path don't have the same drive\n
+            raise ValueError("""imgs_path and save_path don't have the same drive\n
             Please re-enter the path and save the same root path as the image path\n
             Image Path Example: %s""" % imgs_common_path)
 
@@ -698,7 +698,7 @@ class BaseDataset:
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
         return dataset
 
-    def show(self, in_jupyter=False, show_chart=False, compute_matedata=True):
+    def show(self, in_jupyter=False, show_chart=False, compute_matedata=False):
         '''
         Displays A fiftyone dataset,
         which is displayed in jupyter if the in_jupyter is True

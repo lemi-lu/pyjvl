@@ -269,6 +269,7 @@ class InteractiveChart:
         self.update_layout()
 
     def selection(self, trace, points, selector):
+        import time
         if len(self.ground_truth_labelset_selector.value) == 1 and self.ground_truth_labelset_selector.value[0] == 'none':
             selection_ground_truth = False
         else:
@@ -305,6 +306,8 @@ class InteractiveChart:
                 if len(id_lst) != 0:
                     dataview = self.fiftyone_dataset.select(id_lst)
                     self.session.view = dataview
+            time.sleep(1.5)
+            self.session.refresh()
 
     def get_weight(self):
         axis_dropdowns = interactive(self.update_axes, x_axis=self.w1, y_axis=self.w2, s_axis=self.w3)

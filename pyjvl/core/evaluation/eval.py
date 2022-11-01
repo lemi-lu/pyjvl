@@ -16,7 +16,7 @@ import os
 
 pd.set_option("display.max_columns", 100)
 class BaseEval:
-    def __init__(self, dataset, show=True, show_chart=False):
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
         from ..integrations.fiftyone.utils import get_session
         if_predict = False
         for info in dataset.infos:
@@ -25,11 +25,12 @@ class BaseEval:
                 if_predict = True
                 break
         if not if_predict:
-            raise ValueError('The predict information does not exist. Perform the predict first!')
+            raise ValueError('There is no predict annotation! maybe all predict \
+                         It could be that no predictions were made or that all predictions were None')
         self.dataset = dataset
         self.session = get_session()
         if show:
-            dataset.show(show_chart=show_chart)
+            dataset.show(show_chart=show_chart, compute_matedata=compute_matedata)
             self.fiftyone_dataset = self.session.dataset
         else:
             self.fiftyone_dataset = self.dataset.to_fiftyone()
@@ -306,6 +307,7 @@ class BaseEval:
         self._eval(fields, confidence, iou)
         if self.show:
             self.session.view = self.dataset_view
+
         plot = self.results.plot_confusion_matrix(classes)
         confusion_matrix = plot._figure.data[1]['z']
         text_size = int(100 / max(confusion_matrix.shape)) + 3
@@ -338,7 +340,9 @@ class BaseEval:
         if self.conf_dict is None or recalculate:
             plot = self.show_pr_curve(fields=['test', 'val'], classes=None, iou=0.5, show_mAP=False)
             if plot is None:
-                return None
+                for label in self.labelset:
+                    conf_dict[label] = 0.5
+                return conf_dict
             if hasattr(plot, '_figure'):
                 datas = plot._figure.to_dict()['data']
             else:
@@ -462,8 +466,8 @@ class BaseEval:
 
 
 class SingleClassificationEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_classifications("predictions",
@@ -522,7 +526,7 @@ class SingleClassificationEval(BaseEval):
         '''
         show confusion_matrix from result
         '''
-        super().show_confusion_matrix(fields=fields, confidence=None, classes=classes)
+        super().show_confusion_matrix(fields=fields, confidence=0, classes=classes)
 
     def show_pr_curve(self, fields=['test', 'val'], classes=None, iou=0.5, show_mAP=True, results=None):
         '''
@@ -613,8 +617,8 @@ class SingleClassificationEval(BaseEval):
 
 
 class MultiClassificationEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = EvalMultiClassifications(dataset_view, 'predictions',
@@ -671,8 +675,8 @@ class MultiClassificationEval(BaseEval):
 
 
 class ObjDetectionEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -685,8 +689,8 @@ class ObjDetectionEval(BaseEval):
 
 
 class ObjDetectionOrientedEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -699,8 +703,8 @@ class ObjDetectionOrientedEval(BaseEval):
 
 
 class InstanceSegmEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         results = dataset_view.evaluate_detections("predictions",
@@ -713,8 +717,8 @@ class InstanceSegmEval(BaseEval):
 
 
 class SemanticSegmEval(BaseEval):
-    def __init__(self, dataset, show=True, show_chart=False):
-        super().__init__(dataset, show=show, show_chart=show_chart)
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
+        super().__init__(dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def get_confidence(self):
         return None
@@ -827,13 +831,13 @@ class SemanticSegmEval(BaseEval):
 
 
 class AnomalyEval:
-    def __init__(self, dataset, show=True, show_chart=False):
+    def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
         class_dataset = dataset.to_classification_dataset()
         class_dataset2 = dataset.to_classification_dataset(fix_good_conf=True)
         segment_dataset = dataset.to_semantic_segm_dataset()
-        self.class_eval = SingleClassificationEval(class_dataset, show=False)
-        self.class_eval2 = SingleClassificationEval(class_dataset2, show=False)
-        self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart)
+        self.class_eval = SingleClassificationEval(class_dataset, show=False, compute_matedata=False)
+        self.class_eval2 = SingleClassificationEval(class_dataset2, show=False, compute_matedata=False)
+        self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def get_confidence(self):
         return None
