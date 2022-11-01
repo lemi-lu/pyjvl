@@ -505,6 +505,8 @@ class BaseDataset:
         """
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
+        if not os.path.isabs(path):
+            path = Path(os.path.join(os.getcwd(), path)).resolve()
         imgs_common_path = os.path.commonpath(self.imgs)
         try:
             os.path.commonpath([path, imgs_common_path])

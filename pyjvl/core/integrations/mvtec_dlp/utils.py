@@ -1617,8 +1617,6 @@ class SqliteDltpGenerator:
         import shutil
         import os.path as osp
 
-        if not os.path.isabs(save_dltp_path):
-            save_dltp_path = Path(os.path.join(os.getcwd(), save_dltp_path)).resolve()
         ref_dltp_module = osp.abspath(osp.join(osp.abspath(osp.dirname(osp.realpath(__file__))),
                                                "reference_template.dltp"))
         shutil.copy(ref_dltp_module, save_dltp_path)
