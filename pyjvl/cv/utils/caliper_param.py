@@ -87,7 +87,10 @@ class PyPointShapeParam:
         self._init=False
 
     def __repr__(self):
-        return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, point:({self.x:.2f}, {self.y:.2f}), angle:{self.angle}'
+        if self.x is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}'
+        else:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, point:({self.x:.2f}, {self.y:.2f}), angle:{self.angle}'
 
     def __setattr__(self, key, value):
         self.__dict__[key] = value
@@ -110,7 +113,7 @@ class PyLineShapeParam:
 
     def _get_json(self):
         return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x_begin':self.x_begin, 
-                'y_begin':self.y_begin, 'x_end':self.x_end, 'y_end':self.y_end}
+            'y_begin':self.y_begin, 'x_end':self.x_end, 'y_end':self.y_end}
 
     def _load_json(self, json):
         self._init=True
@@ -119,7 +122,10 @@ class PyLineShapeParam:
         self._init=False
 
     def __repr__(self):
-        return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, start:({self.x_begin:.2f}, {self.y_begin:.2f}), end:({self.x_end:.2f}, {self.y_end:.2f})'
+        if self.x_begin is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}'
+        else:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, start:({self.x_begin:.2f}, {self.y_begin:.2f}), end:({self.x_end:.2f}, {self.y_end:.2f})'
 
     def __setattr__(self, key, value):
         self.__dict__[key] = value
@@ -152,7 +158,10 @@ class PyCircleShapeParam:
         self._init=False
 
     def __repr__(self):
-        return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, x:{self.x:.1f}, y:{self.y:.1f}, radius:{self.radius:.2f}, start_phi:{self.start_t:.2f}, end_phi:{self.end_t:.2f}'
+        if self.x is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}'
+        else:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, x:{self.x:.1f}, y:{self.y:.1f}, radius:{self.radius:.2f}, start_phi:{self.start_t:.2f}, end_phi:{self.end_t:.2f}'
 
     def __setattr__(self, key, value):
         self.__dict__[key] = value
@@ -195,8 +204,10 @@ class PyCounterShapeParam:
         self._init=False
 
     def __repr__(self):
-        if self.template_line1_angle is None:
-            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, \nline1_start:({self.line1_x_begin:.2f}, {self.line1_y_begin:.2f}), line1_end:({self.line1_x_end:.2f}, {self.line1_y_end:.2f}) \nline2_start:({self.line2_x_begin:.2f}, {self.line2_y_begin:.2f}), line2_end:({self.line2_x_end:.2f}, {self.line2_y_end:.2f}) \ntemplate point:(None, None), template angle:(None, None)'
+        if self.line1_x_begin is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}'
+        elif self.line1_x_begin is not None and self.template_line1_angle is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, \nline1_start:({self.line1_x_begin:.2f}, {self.line1_y_begin:.2f}), line1_end:({self.line1_x_end:.2f}, {self.line1_y_end:.2f}) \nline2_start:({self.line2_x_begin:.2f}, {self.line2_y_begin:.2f}), line2_end:({self.line2_x_end:.2f}, {self.line2_y_end:.2f})'
         else:
             return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, \nline1_start:({self.line1_x_begin:.2f}, {self.line1_y_begin:.2f}), line1_end:({self.line1_x_end:.2f}, {self.line1_y_end:.2f}) \nline2_start:({self.line2_x_begin:.2f}, {self.line2_y_begin:.2f}), line2_end:({self.line2_x_end:.2f}, {self.line2_y_end:.2f}) \ntemplate point:({self.template_x:.2f}, {self.template_y:.2f}), template angle:({self.template_line1_angle:.2f}, {self.template_line2_angle:.2f})'
 

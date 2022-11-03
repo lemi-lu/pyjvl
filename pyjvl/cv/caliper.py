@@ -241,9 +241,11 @@ class FindPointTool(CaliperUI):
         super().show(img)
         if not self.if_param_init:
             self.init_param()
+
+        if self.offset is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
         if offset is not None:
-            if self.offset is not None:
-                self.param._load_json(self._get_save_param()._get_json())
             self.offset = offset
             self._transform_by_offset()
 
@@ -490,9 +492,11 @@ class FindLineTool(CaliperUI):
         super().show(img)
         if not self.if_param_init:
             self.init_param()
+
+        if self.offset is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
         if offset is not None:
-            if self.offset is not None:
-                self.param._load_json(self._get_save_param()._get_json())
             self.offset = offset
             self._transform_by_offset()
 
@@ -864,9 +868,11 @@ class FindCircleTool(CaliperUI):
         super().show(img)
         if not self.if_param_init:
             self.init_param()
+
+        if self.offset is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
         if offset is not None:
-            if self.offset is not None:
-                self.param._load_json(self._get_save_param()._get_json())
             self.offset = offset
             self._transform_by_offset()
 
@@ -1375,13 +1381,17 @@ class CrossLineAlignTool(CaliperUI):
     def run(self, img_path, show=False, offset=None):
         self._show_result=False
         if type(img_path) is str:
-            img = cv2.imread(img_path, 0)
+            img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         else:
             img = img_path
+            if len(img.shape)!=2:
+                img = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
             img_path = None
+
+        if self.offset is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
         if offset is not None:
-            if self.offset is not None:
-                self.param._load_json(self._get_save_param()._get_json())
             self.offset = offset
             self._transform_by_offset()
 
@@ -1514,9 +1524,10 @@ class CrossLineAlignTool(CaliperUI):
         super().show(img)
         if not self.if_param_init:
             self.init_param()
+        if self.offset is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
         if offset is not None:
-            if self.offset is not None:
-                self.param._load_json(self._get_save_param()._get_json())
             self.offset = offset
             self._transform_by_offset()
 

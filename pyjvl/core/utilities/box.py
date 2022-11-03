@@ -3,7 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 __all__ = ['scale_to_real', 'real_to_scale', 'ltwh_to_xywh', 'xywh_to_ltwh', 'ltwh_to_ltrb', 'ltrb_to_ltwh',
-           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box',
+           'ltrb_to_xywh', 'xywh_to_ltrb', 'rot_box_to_polygon', 'polygon_to_rot_box', 'rot_box_to_ltrb',
            'rot_boxes_to_kps', 'kps_to_rot_boxes', 'calc_box_iou', 'calc_rot_box_iou']
 
 import numpy as np
@@ -89,6 +89,28 @@ def rot_box_to_polygon(rot_box, flag=True):
         polygon = polygon[:3] + direct_points + polygon[3:]
     return polygon
 
+def rot_box_to_ltrb(rot_box):
+    polygon = []
+    center = np.array([rot_box[0], rot_box[1]])
+    wh = np.array([rot_box[2], rot_box[3]])
+    angle = math.radians(rot_box[4])
+    rot_mat = np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
+    point_list = []
+    for i in [-1, 1]:
+        if i == -1:
+            j_list = [-1, 1]
+        else:
+            j_list = [1, -1]
+        for j in j_list:
+            scale = np.array([i, j])
+            point = scale * wh / 2 + center
+            point_list.append(point)
+    point_list = np.array(point_list)
+    point_list = np.array(point_list)
+    new_point_list = (point_list - center) @ rot_mat + center
+    lt = np.min(new_point_list, axis=0)
+    rb = np.max(new_point_list, axis=0)
+    return list(lt) + list(rb)
 
 def polygon_to_rot_box(polygon):
     '''
