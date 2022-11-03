@@ -211,6 +211,7 @@ class CaliperUI(InteractiveUI):
         self.w = 30
         self.h = 10
         self.num_measures = 6
+        self.offset = None
         self._result = None
         self._c = None
         self._show_result = False
@@ -369,7 +370,8 @@ class CaliperUI(InteractiveUI):
     def to_json(self, save_path):
         import json
         json_dict = {}
-        param_json = self.param._get_json()
+        save_param = self._get_save_param()
+        param_json = save_param._get_json()
         json_dict['param'] = param_json
         json_dict['figsize'] = self._figsize
         json_dict['adsorb_pixed'] = self._adsorb_pixed
@@ -385,6 +387,24 @@ class CaliperUI(InteractiveUI):
             fct.param._load_json(load_dict['param'])
             fct.if_param_init=True
         return fct
+
+    def _offset_pt(self, pt, offset):
+        x0, y0 = pt
+        x, y, t = offset
+        t = t / 180 * math.pi
+        new_x = x0*math.cos(t) + y0*math.sin(t) + x
+        new_y = y0*math.cos(t) - x0*math.sin(t) + y
+        return (new_x, new_y)
+
+    def _reverse_offset_pt(self, pt, offset):
+        x0, y0 = pt
+        x, y, t = offset
+        t = t / 180 * math.pi
+        x0 = x0 - x
+        y0 = y0 - y
+        new_x = x0*math.cos(-t) + y0*math.sin(-t)
+        new_y = y0*math.cos(-t) - x0*math.sin(-t)
+        return (new_x, new_y)
 
     def _update_control_pts(self, new_pt, update_pt=True):
         if self._hide:
@@ -403,7 +423,7 @@ class CaliperUI(InteractiveUI):
             self._w_hide.description='Show Tool'
         self.update_widget()
 
-    def _clac_wh(self, wh_coor):
+    def _calc_wh(self, wh_coor):
         local = len(self.rectangles) // 2
         rect = self.rectangles[local]
         x, y, w, h, t = rect
@@ -462,6 +482,9 @@ class CaliperUI(InteractiveUI):
         transition_dict = {'all':ep.TransitionAll, 'positive':ep.TransitionPositive, 'negative':ep.TransitionNegative}
         interpolation_dict = {'nearest neighbor':ep.InterpolationNearestNeighbor,
                               'bicubic':ep.InterpolationBicubic, 'bilinear':ep.InterpolationBilinear}
+        select_l = ['all', 'first', 'last']
+        transition_l = ['all', 'positive', 'negative']
+        interpolation_l = ['nearest neighbor', 'bicubic', 'bilinear']
         if event['name'] == 'set':
             # set _C object param
             ep = self._c_class.EdgeParam()
@@ -479,13 +502,13 @@ class CaliperUI(InteractiveUI):
             self._w_transition.value = self.param.edge.transition
             self._w_select.value = self.param.edge.select
             self._w_interpolation.value = self.param.edge.interpolation
+            self._w_transition.index = transition_l.index(self.param.edge.transition)
+            self._w_select.index = select_l.index(self.param.edge.select)
+            self._w_interpolation.index = interpolation_l.index(self.param.edge.interpolation)
             self._connect()
 
         if event['name'] in ['value', 'index']:
             # set param
-            select_l = ['all', 'first', 'last']
-            transition_l = ['all', 'positive', 'negative']
-            interpolation_l = ['nearest neighbor', 'bicubic', 'bilinear']
             self._set = False
             self.param.edge.sigma = self._w_sigma.value
             self.param.edge.threshold = self._w_threshold.value
@@ -506,13 +529,31 @@ class CaliperUI(InteractiveUI):
             if self._show_result:
                 self._run(None)
 
-    def run(self, img_path, show=False):
+    def _update(self, name, width, height, num_measure):
+        if self._select_pt is None:
+            self.w = width * 2
+            self.h = height * 2
+            self.num_measure = num_measure
+            self._update_shape({'name':'value'})
+            self._update_wh_coor()
+            if self._show_result:
+                self._run(None)
+            else:
+                self.update_widget()
+
+    def run(self, img_path, show=False, offset=None):
         self._show_result=False
         if type(img_path) is str:
             img = cv2.imread(img_path, 0)
         else:
             img = img_path
             img_path = None
+
+        if offset is not None:
+            if self.offset is not None:
+                self.param._load_json(self._get_save_param()._get_json())
+            self.offset = offset
+            self._transform_by_offset()
         if show:
             self.img = img
             self.img_path = img_path
@@ -524,6 +565,9 @@ class CaliperUI(InteractiveUI):
             self._run(None)
             return self.result
         else:
+            self._update_shape({'name':'set'})
+            self._update_edge({'name':'set'})
+            self._update_fit({'name':'set'})
             c_result = self._c.run(img)
             result = self._get_result(c_result)
             return result

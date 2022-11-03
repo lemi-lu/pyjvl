@@ -6,7 +6,7 @@ Copyright (C) 2022 JABIL
 import json
 
 
-__all__ = ['PyPointParam', 'PyLineParam', 'PyCircleParam', 'PyPointResult', 'PyLineResult', 'PyCircleResult']
+__all__ = ['PyPointParam', 'PyLineParam', 'PyCircleParam', 'PyPointResult', 'PyLineResult', 'PyCircleResult', 'PyCaliperParam', 'PyCounterParam', 'PyCounterResult']
 
 class PyEdgeParam:
     def __init__(self, tool):
@@ -160,6 +160,52 @@ class PyCircleShapeParam:
             self._tool._update_shape(event={'name':'set','key':key, 'value': value})
 
 
+class PyCounterShapeParam:
+    def __init__(self, tool):
+        self._tool = tool
+        self._init = True
+        self.length1 = 15
+        self.length2 = 5
+        self.num_measure = 6
+        self.template_line1_angle = None
+        self.template_line2_angle = None
+        self.template_x = None
+        self.template_y = None
+        self.line1_x_begin = None
+        self.line1_x_end = None
+        self.line1_y_begin = None
+        self.line1_y_end = None
+        self.line2_x_begin = None
+        self.line2_x_end = None
+        self.line2_y_begin = None
+        self.line2_y_end = None
+        self._init = False
+
+    def _get_json(self):
+        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'line1_x_begin':self.line1_x_begin, 
+                 'line1_y_begin':self.line1_y_begin, 'line1_x_end':self.line1_x_end, 'line1_y_end':self.line1_y_end,
+                 'line2_x_begin':self.line2_x_begin, 'line2_y_begin':self.line2_y_begin, 'line2_x_end':self.line2_x_end, 
+                 'line2_y_end':self.line2_y_end, 'template_x':self.template_x, 'template_y':self.template_y, 'template_line1_angle':self.template_line1_angle,
+                 'template_line2_angle':self.template_line2_angle}
+
+    def _load_json(self, json):
+        self._init=True
+        for attr in json.keys():
+            setattr(self, attr, json[attr])
+        self._init=False
+
+    def __repr__(self):
+        if self.template_line1_angle is None:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, \nline1_start:({self.line1_x_begin:.2f}, {self.line1_y_begin:.2f}), line1_end:({self.line1_x_end:.2f}, {self.line1_y_end:.2f}) \nline2_start:({self.line2_x_begin:.2f}, {self.line2_y_begin:.2f}), line2_end:({self.line2_x_end:.2f}, {self.line2_y_end:.2f}) \ntemplate point:(None, None), template angle:(None, None)'
+        else:
+            return f'length1:{self.length1:.1f}, length2:{self.length2:.1f}, num_measure:{int(self.num_measure)}, \nline1_start:({self.line1_x_begin:.2f}, {self.line1_y_begin:.2f}), line1_end:({self.line1_x_end:.2f}, {self.line1_y_end:.2f}) \nline2_start:({self.line2_x_begin:.2f}, {self.line2_y_begin:.2f}), line2_end:({self.line2_x_end:.2f}, {self.line2_y_end:.2f}) \ntemplate point:({self.template_x:.2f}, {self.template_y:.2f}), template angle:({self.template_line1_angle:.2f}, {self.template_line2_angle:.2f})'
+
+    def __setattr__(self, key, value):
+        self.__dict__[key] = value
+        if key not in ['_tool', '_init'] and not key.startswith('template') and not self._init and self._tool._set:
+            self._tool._update_shape(event={'name':'set','key':key, 'value': value})
+
+
 class PyCaliperParam:
     def __init__(self, tool):
         self.edge = PyEdgeParam(tool)
@@ -213,6 +259,12 @@ class PyCircleParam(PyCaliperParam):
         self.shape = PyCircleShapeParam(tool)
 
 
+class PyCounterParam(PyCaliperParam):
+    def __init__(self, tool):
+        super().__init__(tool)
+        self.shape = PyCounterShapeParam(tool)
+
+
 class PyPointResult:
     def __init__(self):
         self.x = 0
@@ -246,3 +298,16 @@ class PyCircleResult:
 
     def __repr__(self):
         return f'find:{self.find}, center:({self.x:.2f}, {self.y:.2f}), radius:{self.radius:.2f}, score:{self.score:.2f}'
+
+class PyCounterResult:
+    def __init__(self):
+        self.x = 0
+        self.y = 0
+        self.line1_t = 0
+        self.line2_t = 0
+        self.offset = [0, 0, 0]
+        self.score = 0
+        self.find = False
+
+    def __repr__(self):
+        return f'find:{self.find}\nintersection:({self.x:.2f}, {self.y:.2f}), score:{self.score:.2f} \nline1_angle: {self.line1_t:.2f}, line2_angle:{self.line2_t:.2f} \ndx:{self.offset[0]:.2f}, dy:{self.offset[1]:.2f}, dt:{self.offset[2]:.2f}'
