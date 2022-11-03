@@ -14,5 +14,6 @@ from .box import *
 from .notebook import *
 from .color import *
 from .propertys import *
+from .roi_mask import *
 
 __all__ = [k for k in globals().keys() if not k.startswith("_")]

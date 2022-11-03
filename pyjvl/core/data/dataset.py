@@ -331,7 +331,7 @@ class BaseDataset:
             data.infos.clear()
         return data
 
-    def to_sub_datset(self, subset_folder, roi_dltp, roi_align=None):
+    def to_sub_datset(self, subset_folder, roi, mask=None, roi_align=None):
         '''
         subset_folder (str): /path/of/sub_dataset_folder/
                 sub_dataset_folder:
@@ -344,36 +344,30 @@ class BaseDataset:
                     │       └── roi1_classification.dltp
                     └── roi2
 
-        roi_dltp (str): /path/of/roi.dltp (ObjDetectionOriented)
+        roi (ROI): {'roi1': [x,y,w,h,r], 'roi2': [x,y,w,h,r]}
+        mask (MASK): {'roi1': np.ndarray(H,W), 'roi2': np.ndarray(H,W)}
         roi_align (callable): for get offset and roate angle
         '''
         from pyjvl.core.utilities.perspective import Perspective
 
         subset_folder = Path(subset_folder)
-        roi = ObjDetectionOrientedDataset.from_dltp(roi_dltp).infos[0]
-
-        # each roi should have a different name
-        assert len(roi['labels']) == len(set(roi['labels']))
-
-        all_sub_imgs = {roi_name: [] for roi_name in roi['labels']}
-        all_sub_infos = {roi_name: [] for roi_name in roi['labels']}
-        all_sub_offset_infos = {roi_name: {} for roi_name in roi['labels']}
+        all_sub_imgs = {roi_name: [] for roi_name in roi.keys()}
+        all_sub_infos = {roi_name: [] for roi_name in roi.keys()}
+        all_sub_offset_infos = {roi_name: {} for roi_name in roi.keys()}
         for img_path, info in zip(tqdm(self.imgs), self.infos):
-            for roi_name, roi_rot_box in zip(roi['labels'], roi['rot_boxes']):
-                x_off, y_off, angle_off = roi_align(img_path)
-                all_sub_offset_infos[roi_name][img_path] = (x_off, y_off, angle_off)
-                x,y,w,h,r = roi_rot_box
-                roi_rot_box = (x + x_off, y + y_off, w, h, r + angle_off)
+            img = open_img(img_path)
+            for roi_name, roi_rot_box in roi.items():
+                offset = roi_align(img)
+                all_sub_offset_infos[roi_name][img_path] = offset
+                roi_rot_box = roi.get(roi_name)
                 sub_img_path = subset_folder / roi_name / 'images' / img_path.name
-                img = open_img(img_path)
-
-                new_img = Perspective(roi_rot_box).tfm_img(img)
+                new_img = roi.get_roi_img(img, roi_name, offset=offset, mask=mask)
                 save_img(new_img, sub_img_path)
                 all_sub_imgs[roi_name].append(sub_img_path)
                 sub_info = info.to_sub_info(roi_rot_box)
                 all_sub_infos[roi_name].append(sub_info)
 
-        for roi_name in roi['labels']:
+        for roi_name in roi.keys():
             sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
             sub_data.to_dltp(subset_folder / roi_name / 'projects' / (roi_name + '.dltp'))
             obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
