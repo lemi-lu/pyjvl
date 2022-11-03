@@ -63,11 +63,13 @@ class BaseDataset:
         self.val_tensor_tfms = list()
 
     def update_infos_image_size(self):
-        for i, img in enumerate(self.imgs):
+        def update_image_size(i):
+            img = self.imgs[i]
             if hasattr(img, 'shape'):
                 self.infos[i].image_size = img.shape
             else:
                 self.infos[i].image_size = get_img_shape(img)
+        thread_pool(update_image_size, range(len(self)))
 
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
