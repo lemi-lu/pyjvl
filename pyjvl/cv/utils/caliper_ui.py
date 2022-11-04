@@ -16,6 +16,7 @@ import json
 from .caliper_param import *
 from pyjvl._C.libjvl import *
 import copy
+import threading
 
 
 __all__ = ['InteractiveUI', 'CaliperUI']
@@ -28,6 +29,49 @@ class InteractiveUI:
         self._select_pt = None
         self._last_time = time.time()
         self._parts = {}
+        self.dataset = None
+        self.cur_index=0
+        self.img_length = 0
+        self.play_step = 0.75
+        self._autoplay_thread = None
+        self.if_play = False
+        self._init_play()
+
+    def _init_play(self):
+        self._w_forward = widgets.Button(
+            description='',
+            disabled=False,
+            button_style='info',
+            icon='step-forward',
+            layout = Layout(height='30px', width='40px')
+        )
+
+        self._w_play = widgets.Button(
+            description='',
+            disabled=False,
+            button_style='info',
+            icon='play',
+            layout = Layout(height='30px', width='40px')
+        )
+
+        self._w_backup = widgets.Button(
+            description='',
+            disabled=False,
+            button_style='info',
+            icon='step-backward',
+            layout = Layout(height='30px', width='40px')
+        )
+
+        self._w_img_slider = widgets.IntSlider(
+            value=0,
+            min=1,
+            max=10,
+            step=1,
+            description='index:',
+            disabled=False,
+            continuous_update=False,
+            layout = Layout(height='30px', width='300px')
+        )
 
     def _set_control_pts(self, control_pts):
         for key in control_pts.keys():
@@ -85,9 +129,98 @@ class InteractiveUI:
     def _update(self):
         raise NotImplementedError
 
+    def auto_play(self):
+        while self.if_play:
+            self.forward(None)
+            time.sleep(self.play_step)
+
+    def update_dataset(self):
+        new_img = self.dataset[self.cur_index-1]
+
+        if type(new_img) is str:
+            img_path = new_img
+            img = cv2.imread(new_img, cv2.IMREAD_GRAYSCALE)
+        else:
+            img = new_img
+            if len(img.shape)!=2:
+                img = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+            img_path = None
+
+        self.img = img
+        self.img_path = img_path
+        self.img_w = self.img.shape[1]
+        self.img_h = self.img.shape[0]
+
+        if self.offset_func is not None:
+            self.param._load_json(self._get_save_param()._get_json())
+            self.offset = None
+            self.offset = self.offset_func(self.img)
+            if self.offset is None:
+                if self.if_play:
+                    self._w_play.icon = 'play'
+                    self.if_play = False
+                    time.sleep(0.75)
+            else:
+                self._transform_by_offset()
+
+        plt.cla()
+        self.ax.set_xlim(0, self.img_w)
+        self.ax.set_ylim(self.img_h, 0)
+        plt.imshow(self.img, cmap='gray')
+        if self._show_result:
+            self._run(None)
+        else:
+            self._update_shape({'name':'set'})
+            self.update_widget()
+
+    def change_img(self, event):
+        if event['name'] == 'value':
+            self.cur_index = event['new']
+            self.update_dataset()
+
+    def forward(self, event):
+        if self._w_img_slider.value == self.img_length:
+            self._w_img_slider.value = 1
+        else:
+            self._w_img_slider.value += 1
+
+    def backup(self, event):
+        if self._w_img_slider.value == 1:
+            self._w_img_slider.value = self.img_length
+        else:
+            self._w_img_slider.value -= 1
+
+    def play(self, event):
+        if not self.if_play:
+            self._w_play.icon = 'stop'
+            self.if_play = True
+            self._autoplay_thread = threading.Thread(target=self.auto_play)
+            self._autoplay_thread.start()
+        else:
+            self._w_play.icon = 'play'
+            self.if_play = False
+            self._autoplay_thread.join()
+
     def show(self, img):
+        if type(img) is list:
+            self.dataset = img
+            self._w_forward.on_click(self.forward)
+            self._w_play.on_click(self.play)
+            self._w_backup.on_click(self.backup)
+            self._w_img_slider.observe(self.change_img)
+            self.img_length = len(self.dataset)
+            self._w_img_slider.max = self.img_length
+            img = img[0]
+        else:
+            self.dataset = None
+
         if type(img) is str:
             self.img_path = img
+            self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
+            self.img_w = self.img.shape[1]
+            self.img_h = self.img.shape[0]
+        elif type(img).__name__ == 'PosixPath':
+            self.img_path = str(img)
             self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
             self.img_w = self.img.shape[1]
             self.img_h = self.img.shape[0]
@@ -106,6 +239,7 @@ class InteractiveUI:
         self.ax.set_xlim(0, self.img_w)
         self.ax.set_ylim(self.img_h, 0)
         plt.imshow(self.img, cmap='gray')
+        self.offset_func = None
 
     def _update_by_control_point(self, new_pt):
         if self._select_pt is not None:
@@ -218,6 +352,7 @@ class CaliperUI(InteractiveUI):
         self._c = None
         self._show_result = False
         self._hide = False
+        self.offset_func = None
         self._set = True
         self._output = widgets.Textarea(
             value='',
@@ -547,6 +682,11 @@ class CaliperUI(InteractiveUI):
         self._show_result=False
         if type(img_path) is str:
             img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
+        elif type(img_path).__name__ == 'PosixPath':
+            self.img_path = str(img)
+            self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
+            self.img_w = self.img.shape[1]
+            self.img_h = self.img.shape[0]
         else:
             img = img_path
             if len(img.shape)!=2:
@@ -566,6 +706,7 @@ class CaliperUI(InteractiveUI):
             self.img_h = self.img.shape[0]
             self.ax.set_xlim(0, self.img_w)
             self.ax.set_ylim(self.img_h, 0)
+            plt.cla()
             plt.imshow(self.img, cmap='gray')
             self._run(None)
             return self.result

@@ -188,9 +188,9 @@ class FindPointTool(CaliperUI):
         if len(self._result.edges)!=0:
             x = self._result.edges[0].x
             y = self._result.edges[0].y
-            self._output.value = f'Find point! \n point: ({x:.2f},{y:.2f})'
+            self._output.value = f'Find point! \n point: ({x:.2f},{y:.2f})\noffset:{self.offset}'
         else:
-            self._output.value = f'Not find any point! please try angin'
+            self._output.value = f'Not find any point! please try angin\noffset:{self.offset}'
         self.update_widget()
 
     def _get_save_param(self):
@@ -246,8 +246,13 @@ class FindPointTool(CaliperUI):
             self.param._load_json(self._get_save_param()._get_json())
             self.offset = None
         if offset is not None:
-            self.offset = offset
-            self._transform_by_offset()
+            if type(offset) is list:
+                self.offset = offset
+                self._transform_by_offset()
+            else:
+                self.offset_func = offset
+                self.offset = self.offset_func(self.img)
+                self._transform_by_offset()
 
         self._update_shape({'name':'set'})
         self._update_edge({'name':'set'})
@@ -268,9 +273,13 @@ class FindPointTool(CaliperUI):
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
                             width=self._w_width, height=self._w_height)
-        w_out = HBox([VBox([w_fig, self._w_hide]), w_edge, w_calc_result])
-        return w_out
 
+        if self.dataset is None:
+            w_out = HBox([VBox([w_fig, self._w_hide]), w_edge, w_calc_result])
+        else:
+            w_show = HBox([self._w_backup, self._w_play, self._w_forward, self._w_img_slider])
+            w_out = VBox([w_show, HBox([VBox([w_fig, self._w_hide]), w_edge, w_calc_result])])
+        return w_out
 
 class FindLineTool(CaliperUI):
     def __init__(self, figsize=(9, 5), adsorb_pixed=10):
@@ -279,7 +288,22 @@ class FindLineTool(CaliperUI):
         self.result = PyLineResult()
         self._c = FindLine()
         self._c_class = FindLine
+        self._origin_pt = np.zeros(2)
+        self._origin_cpt = None
         self.if_param_init = False
+
+    def _select(self, cur_pt):
+        match_better = super()._select(cur_pt)
+        if match_better is None:
+            st, et = self._control_pts['start_coor'], self._control_pts['end_coor']
+            ac = et - st
+            ab = cur_pt - et
+            cb = cur_pt - st
+            if np.abs(np.cross(ab, ac))/np.linalg.norm(ac) <= self._adsorb_pixed and np.sum(ab * cb)<=0:
+                match_better = 'line'
+                self._origin_pt = cur_pt
+                self._origin_cpt = copy.deepcopy(self._control_pts)
+        return match_better
 
     def _update_shape(self, event=None):
         if event['name'] == 'set':
@@ -345,19 +369,27 @@ class FindLineTool(CaliperUI):
             self.rectangles = rectangles
 
     def _update_control_pts(self, new_pt):
-        super()._update_control_pts(new_pt)
+        super()._update_control_pts(new_pt, update_pt=False)
         if self._select_pt in ['start_coor', 'end_coor']:
+            self._control_pts[self._select_pt] = new_pt
             x1, y1 = self._control_pts["start_coor"]
             x2, y2 = self._control_pts["end_coor"]
             self._output.value = f'start:({int(x1)}, {int(y1)}) \n end:({int(x2)}, {int(y2)})'
             self._update_shape({'name':'value'})
             self._update_wh_coor()
         elif self._select_pt == 'wh_coor':
+            self._control_pts["wh_coor"] = new_pt
             self.w, self.h = self._calc_wh(new_pt)
             self._output.value = f'length1:{self.w/2:.2f} \n length2:{self.h/2:.2f}'
             self._w_width.value = abs(int(self.w)) // 2
             self._w_height.value = abs(int(self.h)) // 2
             self._update_shape({'name':'value'})
+        elif self._select_pt == 'line':
+            op = new_pt - self._origin_pt
+            for key in self._control_pts.keys():
+                self._control_pts[key] = self._origin_cpt[key] + op
+            self._update_shape({'name':'value'})
+            self._output.value = f'dx:{op[0].item():.2f}, dy:{op[1].item():.2f}'
 
     def update_widget(self):
         start_coor = self._control_pts['start_coor']
@@ -446,9 +478,9 @@ class FindLineTool(CaliperUI):
             x2 = self._result.line.x_end
             y2 = self._result.line.y_end
             length = self._get_d(np.array([x1, y1]), np.array([x2, y2]))
-            self._output.value = f'Find line! \n Begin coord: ({x1:.2f},{y1:.2f}) \n End coord:({x2:.2f},{y2:.2f}) \n length:{length:.2f} \n Score:{score:.2f}'
+            self._output.value = f'Find line! \n Begin coord: ({x1:.2f},{y1:.2f}) \n End coord:({x2:.2f},{y2:.2f}) \n length:{length:.2f} \n Score:{score:.2f}\noffset:{self.offset}'
         else:
-            self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}'
+            self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}\noffset:{self.offset}'
         self.update_widget()
 
     def _get_save_param(self):
@@ -497,8 +529,13 @@ class FindLineTool(CaliperUI):
             self.param._load_json(self._get_save_param()._get_json())
             self.offset = None
         if offset is not None:
-            self.offset = offset
-            self._transform_by_offset()
+            if type(offset) is list:
+                self.offset = offset
+                self._transform_by_offset()
+            else:
+                self.offset_func = offset
+                self.offset = self.offset_func(self.img)
+                self._transform_by_offset()
 
         self._update_shape({'name':'set'})
         self._update_edge({'name':'set'})
@@ -523,7 +560,11 @@ class FindLineTool(CaliperUI):
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
                             width=self._w_width, height=self._w_height, num_measure=self._w_num)
-        w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
+        if self.dataset is None:
+            w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
+        else:
+            w_show = HBox([self._w_backup, self._w_play, self._w_forward, self._w_img_slider])
+            w_out = VBox([w_show, HBox([w_fig, w_edge, w_fit, w_calc_result])])
         return w_out
 
 
@@ -823,9 +864,9 @@ class FindCircleTool(CaliperUI):
             cx = self._result.circle.x
             cy = self._result.circle.y
             r = self._result.circle.radius
-            self._output.value = f'Find circle! \n Center: ({cx:.2f},{cy:.2f}) \n Radius:({r:.2f}) \n Score:{score:.2f}'
+            self._output.value = f'Find circle! \n Center: ({cx:.2f},{cy:.2f}) \n Radius:({r:.2f}) \n Score:{score:.2f}\noffset:{self.offset}'
         else:
-            self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}'
+            self._output.value = f'Not find any line! please try angin \n current scores:{score:.2f}\noffset:{self.offset}'
         self.update_widget()
 
     def _get_save_param(self):
@@ -873,8 +914,13 @@ class FindCircleTool(CaliperUI):
             self.param._load_json(self._get_save_param()._get_json())
             self.offset = None
         if offset is not None:
-            self.offset = offset
-            self._transform_by_offset()
+            if type(offset) is list:
+                self.offset = offset
+                self._transform_by_offset()
+            else:
+                self.offset_func = offset
+                self.offset = self.offset_func(self.img)
+                self._transform_by_offset()
 
         self._update_shape({'name':'set'})
         self._update_edge({'name':'set'})
@@ -899,7 +945,12 @@ class FindCircleTool(CaliperUI):
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
                             width=self._w_width, height=self._w_height, num_measure=self._w_num)
-        w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
+
+        if self.dataset is None:
+            w_out = HBox([w_fig, w_edge, w_fit, w_calc_result])
+        else:
+            w_show = HBox([self._w_backup, self._w_play, self._w_forward, self._w_img_slider])
+            w_out = VBox([w_show, HBox([w_fig, w_edge, w_fit, w_calc_result])])
         return w_out
 
 
@@ -911,8 +962,32 @@ class CrossLineAlignTool(CaliperUI):
         self._c_line1 = FindLine()
         self._c_line2 = FindLine()
         self._c_class = FindLine
+        self._origin_pt = np.zeros(2)
+        self._origin_cpt = None
         self.if_param_init = False
         self._w_transition.value = 'all'
+
+    def _select(self, cur_pt):
+        match_better = super()._select(cur_pt)
+        if match_better is None:
+            st, et = self._control_pts['line1_start_coor'], self._control_pts['line1_end_coor']
+            ac = et - st
+            ab = cur_pt - et
+            cb = cur_pt - st
+            if np.abs(np.cross(ab, ac))/np.linalg.norm(ac) <= self._adsorb_pixed and np.sum(ab * cb)<=0:
+                match_better = 'line1'
+                self._origin_pt = cur_pt
+                self._origin_cpt = copy.deepcopy(self._control_pts)
+            
+            st, et = self._control_pts['line2_start_coor'], self._control_pts['line2_end_coor']
+            ac = et - st
+            ab = cur_pt - et
+            cb = cur_pt - st
+            if np.abs(np.cross(ab, ac))/np.linalg.norm(ac) <= self._adsorb_pixed and np.sum(ab * cb)<=0:
+                match_better = 'line2'
+                self._origin_pt = cur_pt
+                self._origin_cpt = copy.deepcopy(self._control_pts)
+        return match_better
 
     def _update_wh_coor(self, field='all'):
         local = len(self.line1_rectangles) // 2
@@ -1147,20 +1222,23 @@ class CrossLineAlignTool(CaliperUI):
                 self._run(None)
 
     def _update_control_pts(self, new_pt):
-        super()._update_control_pts(new_pt)
+        super()._update_control_pts(new_pt, update_pt=False)
         if self._select_pt in ['line1_start_coor', 'line1_end_coor']:
+            self._control_pts[self._select_pt] = new_pt
             x1, y1 = self._control_pts["line1_start_coor"]
             x2, y2 = self._control_pts["line1_end_coor"]
             self._output.value = f'line1_start:({int(x1)}, {int(y1)}) \n line1_end:({int(x2)}, {int(y2)})'
             self._update_shape({'name':'value'})
             self._update_wh_coor()
         elif self._select_pt in ['line2_start_coor', 'line2_end_coor']:
+            self._control_pts[self._select_pt] = new_pt
             x1, y1 = self._control_pts["line2_start_coor"]
             x2, y2 = self._control_pts["line2_end_coor"]
             self._output.value = f'line2_start:({int(x1)}, {int(y1)}) \n line2_end:({int(x2)}, {int(y2)})'
             self._update_shape({'name':'value'})
             self._update_wh_coor()
         elif self._select_pt in ['line1_wh_coor', 'line2_wh_coor']:
+            self._control_pts[self._select_pt] = new_pt
             self.w, self.h = self._calc_wh(new_pt, self._select_pt)
             self._output.value = f'length1:{self.w/2:.2f} \n length2:{self.h/2:.2f}'
             self._w_width.value = abs(int(self.w)) // 2
@@ -1170,6 +1248,13 @@ class CrossLineAlignTool(CaliperUI):
                 self._update_wh_coor(field='line2')
             else:
                 self._update_wh_coor(field='line1')
+        elif self._select_pt in ['line1', 'line2']:
+            op = new_pt - self._origin_pt
+            for key in self._control_pts.keys():
+                if key.startswith(self._select_pt):
+                    self._control_pts[key] = self._origin_cpt[key] + op
+            self._update_shape({'name':'value'})
+            self._output.value = f'dx:{op[0].item():.2f}, dy:{op[1].item():.2f}'
 
     def update_widget(self):
         l1_start_coor = self._control_pts['line1_start_coor']
@@ -1382,6 +1467,11 @@ class CrossLineAlignTool(CaliperUI):
         self._show_result=False
         if type(img_path) is str:
             img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
+        elif type(img_path).__name__ == 'PosixPath':
+            self.img_path = str(img)
+            self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
+            self.img_w = self.img.shape[1]
+            self.img_h = self.img.shape[0]
         else:
             img = img_path
             if len(img.shape)!=2:
@@ -1402,6 +1492,7 @@ class CrossLineAlignTool(CaliperUI):
             self.img_h = self.img.shape[0]
             self.ax.set_xlim(0, self.img_w)
             self.ax.set_ylim(self.img_h, 0)
+            plt.cla()
             plt.imshow(self.img, cmap='gray')
             self._run(None)
             if not self.reult.find:
@@ -1435,11 +1526,11 @@ class CrossLineAlignTool(CaliperUI):
         score = min(self._l1_result.score, self._l2_result.score)
         if self.result.find:
             if self.param.shape.template_x is not None:
-                self._output.value = f'Find counter! result:\n{self.result}'
+                self._output.value = f'Find counter! result:\n{self.result} \noffset:{self.offset}'
             else:
-                self._output.value = f'Find counter but not set template! result: \n{self.result}'
+                self._output.value = f'Find counter but not set template! result: \n{self.result}\noffset:{self.offset}'
         else:
-            self._output.value = f'Not find any Counter! please try angin \n current scores:{score:.2f}'
+            self._output.value = f'Not find any Counter! please try angin \n current scores:{score:.2f}\noffset:{self.offset}'
         self.update_widget()
 
     def _get_save_param(self):
@@ -1508,15 +1599,15 @@ class CrossLineAlignTool(CaliperUI):
 
     def init_param(self):
         self.param.shape._init = True
-        self.param.shape.line1_x_begin = self.img_w*0.2
-        self.param.shape.line1_y_begin = self.img_h//2
-        self.param.shape.line1_x_end = self.img_w*0.8
-        self.param.shape.line1_y_end = self.img_h//2
+        self.param.shape.line1_x_begin = self.img_w * 0.2
+        self.param.shape.line1_y_begin = self.img_h * 0.2
+        self.param.shape.line1_x_end = self.img_w * 0.6
+        self.param.shape.line1_y_end = self.img_h * 0.2
 
-        self.param.shape.line2_x_begin = self.img_w//2
-        self.param.shape.line2_y_begin = self.img_h*0.2
-        self.param.shape.line2_x_end = self.img_w//2
-        self.param.shape.line2_y_end = self.img_h*0.8
+        self.param.shape.line2_x_begin = self.img_w * 0.7
+        self.param.shape.line2_y_begin = self.img_h * 0.3
+        self.param.shape.line2_x_end = self.img_w * 0.7
+        self.param.shape.line2_y_end = self.img_h * 0.7
         self.param.shape._init = False
         self.if_param_init = True
 
@@ -1528,8 +1619,13 @@ class CrossLineAlignTool(CaliperUI):
             self.param._load_json(self._get_save_param()._get_json())
             self.offset = None
         if offset is not None:
-            self.offset = offset
-            self._transform_by_offset()
+            if type(offset) is list:
+                self.offset = offset
+                self._transform_by_offset()
+            else:
+                self.offset_func = offset
+                self.offset = self.offset_func(self.img)
+                self._transform_by_offset()
 
         self._update_shape({'name':'set'})
         self._update_edge({'name':'set'})
@@ -1560,5 +1656,10 @@ class CrossLineAlignTool(CaliperUI):
         w_calc_result = VBox([self._w_run, self._output], layout=box_layout)
         w_fig = interactive(self._update, name=widgets.Label('Shape param:'), 
                             width=self._w_width, height=self._w_height, num_measure=self._w_num)
-        w_out = HBox([VBox([w_fig, self._w_set_template]), w_edge, w_fit, w_calc_result])
+
+        if self.dataset is None:
+            w_out = HBox([VBox([w_fig, self._w_set_template]), w_edge, w_fit, w_calc_result])
+        else:
+            w_show = HBox([self._w_backup, self._w_play, self._w_forward, self._w_img_slider])
+            w_out = VBox([w_show, HBox([VBox([w_fig, self._w_set_template]), w_edge, w_fit, w_calc_result])])
         return w_out
