@@ -31,6 +31,17 @@ def thread_pool(func, items, num_workers='auto'):
     out:
         idxs (list): list of item index which raise Exception when process it
     '''
+    if len(items) == 0:
+        return []
+
+    if len(items) == 1:
+        try:
+            func(items[0])
+        except Exception as e:
+            print(e)
+            return [0]
+        return []
+
     import concurrent.futures
 
     if isinstance(num_workers, str) and num_workers == 'auto':
