@@ -7,7 +7,7 @@ import cv2
 
 __all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons',
            'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou',
-           'box_to_rle', 'rle_scale']
+           'box_to_rle', 'rle_scale', 'mask_to_box', 'box_scale']
 
 
 def _cnt_to_polygon(cnt):
@@ -80,6 +80,22 @@ def mask_to_polygon(mask):
     cnt = contours[areas.argmax()]
     poly = _cnt_to_polygon(cnt)
     return poly
+
+
+def mask_to_box(mask):
+    poly = mask_to_polygon(mask)
+    if len(poly) == 0:
+        return ()
+    l = np.min(poly[:, 0])
+    t = np.min(poly[:, 1])
+    r = np.max(poly[:, 0])
+    b = np.max(poly[:, 1])
+    return (l, t, r, b)
+
+
+def box_scale(box, w_scale_ratio, h_scale_ratio):
+    l, t, r, b = box
+    return (l * w_scale_ratio, t * h_scale_ratio, r * w_scale_ratio, b * h_scale_ratio)
 
 
 def mask_to_polygons(mask, area_threshold=25):

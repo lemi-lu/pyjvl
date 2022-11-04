@@ -18,7 +18,7 @@ from pytorch_lightning.loops import FitLoop
 from torch.utils.data import DataLoader
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.model import GeneralModel
-from pyjvl.core.utilities import tqdm, trange, mask_to_rle, rle_scale
+from pyjvl.core.utilities import *
 from pyjvl.core.registry import Registry
 from .backbones import ANOMALY_FEATURE_BACKBONES
 
@@ -266,7 +266,8 @@ class UFAD(GeneralModel):
         self.trainer.fit_loop = _CustomFitLoop()
         return opt_reconstructer, opt_diffpredictor
 
-    def predict(self, x, image_sizes=None, rle_tfm=None, score_thresh=0.05, border_coef=1.618, border_ratio=0.05):
+    def predict(self, x, image_sizes=None, rle_tfm=None, score_thresh=0.05,
+            border_coef=1.618, border_ratio=0.05, to_objdet_info=False):
         '''
         x (torch.tensor (n, c, h, w)): input image
 
@@ -275,19 +276,96 @@ class UFAD(GeneralModel):
         border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
                                  1.0 means no weakening
         border_ratio (0.05): border_size / image_size
+        to_objdet_info (bool): output ObjdetLabelInfoList is out_objdet_info is true for speedup
 
-        out: amap (numpy.ndarry NxHxW): 0 ~ 1.0
+        out:
+            AnomalyLabelInfoList if to_objdet_info is False
+            ObjdetLabelInfoList if to_objdet_info is True
         '''
         x = x.to(self.device)
         input_size = x.shape[-2:]
         amap = self.forward(x).cpu().numpy()
-        amap = UFAD.post_process(amap, score_thresh=score_thresh,
-                input_size=input_size, image_sizes=image_sizes, rle_tfm=rle_tfm,
-                border_coef=border_coef, border_ratio=border_ratio)
+        infos = None
+        if to_objdet_info:
+            infos = UFAD.box_post_process(amap, score_thresh=score_thresh,
+                    input_size=input_size, image_sizes=image_sizes, box_tfm=rle_tfm,
+                    border_coef=border_coef, border_ratio=border_ratio)
+        else:
+            infos = UFAD.rle_post_process(amap, score_thresh=score_thresh,
+                    input_size=input_size, image_sizes=image_sizes, rle_tfm=rle_tfm,
+                    border_coef=border_coef, border_ratio=border_ratio)
+        return infos
+
+    @classmethod
+    def border_weaken(cls, amap, border_coef, border_ratio):
+        # border weaken
+        bw = int(amap.shape[-1] * border_ratio)
+        bh = int(amap.shape[-2] * border_ratio)
+        amap[:, :bh] /= np.sqrt(border_coef)
+        amap[:, :2 * bh] /= np.sqrt(border_coef)
+        amap[:, -bh:] /= np.sqrt(border_coef)
+        amap[:, -2 * bh:] /= np.sqrt(border_coef)
+        amap[:, :bw] /= np.sqrt(border_coef)
+        amap[:, :, :2 * bw] /= np.sqrt(border_coef)
+        amap[:, :, -bw:] /= np.sqrt(border_coef)
+        amap[:, :, -2 * bw:] /= np.sqrt(border_coef)
         return amap
 
     @classmethod
-    def post_process(cls, amap, input_size, image_sizes=None, rle_tfm=None, score_thresh=0.05, border_coef=1.618, border_ratio=0.05):
+    def box_post_process(cls, amap, input_size, image_sizes=None, box_tfm=None, score_thresh=0.05,
+            border_coef=1.618, border_ratio=0.05):
+        '''
+        amap (numpy.ndarray NxHxW): model outputs
+        input_size (Tuple[int, int]]): (H, W)
+        img_sizes: List[Tuple(int, int, int)]: list of real image's size
+        box_tfm (Callable): eg:
+                        def box_tfm(box, img_size):
+                            l,t,r,b = box
+                            new_box = (l*2,t*2,r*2,b*2)
+                            return new_box
+        score_thresh (float):
+        border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
+                                 1.0 means no weakening
+        border_ratio (0.05): border_size / image_size
+        out: AnomalyLabelInfoList
+        '''
+        amap = cls.border_weaken(amap, border_coef, border_ratio)
+        w_scale_ratio = input_size[-1] / amap.shape[-1]
+        h_scale_ratio = input_size[-2] / amap.shape[-2]
+
+        # to mask
+        mask = np.uint8(amap > score_thresh)
+
+        outputs = []
+        for idx in range(mask.shape[0]):
+            amap_i = amap[idx]
+            mask_i = mask[idx]
+            image_size = input_size if image_sizes is None else image_sizes[idx]
+            # split connected area
+            num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(mask_i, connectivity=8)
+            boxes, scores = [], []
+            for k in range(1, num_labels):
+                mask_i_k = label == k
+                box = mask_to_box(mask_i_k)
+                if len(box) > 0:
+                    rle = box_scale(box, w_scale_ratio, h_scale_ratio)
+                    if box_tfm is not None:
+                        box = box_tfm(box, image_size)
+                    else:
+                        _h_scale_ratio = image_size[0] / input_size[0]
+                        _w_scale_ratio = image_size[1] / input_size[1]
+                        box = box_scale(box, _w_scale_ratio, _h_scale_ratio)
+                    score = (amap_i * mask_i_k).max()
+                    boxes.append(rle)
+                    scores.append(score)
+            labels = ['bad'] * len(boxes)
+            pred_info = {'labels': labels, 'boxes': boxes, 'scores': scores}
+            outputs.append(pred_info)
+        return outputs
+
+    @classmethod
+    def rle_post_process(cls, amap, input_size, image_sizes=None, rle_tfm=None, score_thresh=0.05,
+            border_coef=1.618, border_ratio=0.05):
         '''
         amap (numpy.ndarray NxHxW): model outputs
         input_size (Tuple[int, int]]): (H, W)
@@ -300,22 +378,11 @@ class UFAD(GeneralModel):
         border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
                                  1.0 means no weakening
         border_ratio (0.05): border_size / image_size
-        out: amap (numpy.ndarry NxHxW): 0 ~ 1.0
+        out: AnomalyLabelInfoList
         '''
+        amap = cls.border_weaken(amap, border_coef, border_ratio)
         w_scale_ratio = input_size[-1] / amap.shape[-1]
         h_scale_ratio = input_size[-2] / amap.shape[-2]
-
-        # border weaken
-        bw = int(amap.shape[-1] * border_ratio)
-        bh = int(amap.shape[-2] * border_ratio)
-        amap[:, :bh] /= np.sqrt(border_coef)
-        amap[:, :2 * bh] /= np.sqrt(border_coef)
-        amap[:, -bh:] /= np.sqrt(border_coef)
-        amap[:, -2 * bh:] /= np.sqrt(border_coef)
-        amap[:, :bw] /= np.sqrt(border_coef)
-        amap[:, :, :2 * bw] /= np.sqrt(border_coef)
-        amap[:, :, -bw:] /= np.sqrt(border_coef)
-        amap[:, :, -2 * bw:] /= np.sqrt(border_coef)
 
         # to mask
         mask = np.uint8(amap > score_thresh)
