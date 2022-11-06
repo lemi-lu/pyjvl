@@ -123,7 +123,7 @@ class UFAD(GeneralModel):
         super().train(mode)
         self.feature_extractor.eval()
 
-    def _extract_ori_feature(self, x):
+    def extract_ori_feature(self, x):
         with torch.no_grad():
             multi_layer_features = self.feature_extractor(x)
             feature = multi_layer_features[0]
@@ -175,7 +175,7 @@ class UFAD(GeneralModel):
 
                 img_shape = batch_img.shape[2:]
                 batch_img = batch_img.to(self.device)
-                batch_feature = self._extract_ori_feature(batch_img)
+                batch_feature = self.extract_ori_feature(batch_img)
                 if first_batch:
                     first_batch = False
                     print(f'{prefix} batch of image shape: {tuple(batch_img.shape)}')
@@ -242,7 +242,10 @@ class UFAD(GeneralModel):
         _show_features_and_diffs(train_features, train_pdiffs)
 
     def forward(self, batch_img):
-        batch_feature = self._extract_ori_feature(batch_img)
+        batch_feature = self.extract_ori_feature(batch_img)
+        return self.forward_with_feature(batch_feature)
+
+    def forward_with_feature(self, batch_feature):
         batch_feature = batch_feature.permute(0,2,3,1)
         n, h, w, c = batch_feature.shape
         batch_feature = batch_feature.reshape(-1, c)
