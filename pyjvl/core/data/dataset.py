@@ -961,13 +961,18 @@ class AnomalyDataset(SemanticSegmDataset):
             infos[i] = infos[i].to_anomaly()
         return cls(imgs, infos)
 
-    def to_classification_dataset(self, fix_good_conf=False):
+    def to_classification_dataset(self):
         imgs = self.imgs
         infos = self.infos.to_classification()
         return ClassificationDataset(imgs=imgs, infos=infos)
 
     def to_semantic_segm_dataset(self):
         return SemanticSegmDataset(imgs=self.imgs, infos=self.infos)
+    
+    def to_objdetection_dataset(self, ignore_box=True):
+        imgs = self.imgs
+        infos = self.infos.to_objdetection(ignore_box=ignore_box)
+        return ObjDetectionDataset(imgs=imgs, infos=infos)
 
     def eval(self):
         return AnomalyEval(self)

@@ -832,15 +832,18 @@ class SemanticSegmEval(BaseEval):
 
 class AnomalyEval:
     def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False):
-        class_dataset = dataset.to_classification_dataset()
-        class_dataset2 = dataset.to_classification_dataset(fix_good_conf=True)
+        classes_dataset = dataset.to_classification_dataset()
+        detection_dataset = dataset.to_objdetection_dataset(ignore_box=True)
         segment_dataset = dataset.to_semantic_segm_dataset()
-        self.class_eval = SingleClassificationEval(class_dataset, show=False, compute_matedata=False)
-        self.class_eval2 = SingleClassificationEval(class_dataset2, show=False, compute_matedata=False)
         self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+        self.classes_eval = SingleClassificationEval(classes_dataset, show=False)
+        self.detection_eval = ObjDetectionEval(detection_dataset, show=False)
+        self.confidence = None
+        self.confidence_low = None
+        self.confidence_high = None
 
     def get_confidence(self):
-        return None
+        return self.detection_eval.get_confidence()
 
     def show_table_result(self, fields=['test', 'val'], confidence=None):
         '''
@@ -849,12 +852,12 @@ class AnomalyEval:
         if confidence is None:
             confidence = self.get_confidence()
 
-        pd_data_class = self.class_eval2.get_table_result(fields=fields, confidence=confidence, iou=None)
+        pd_data_detection = self.detection_eval.get_table_result(fields=fields, confidence=None, iou=0.5)
         pd_data_segment = self.segment_eval.get_table_result(fields=fields, confidence=None, iou=None)
-        pd_data_class['Pixel level'] = pd_data_segment['bad']
-        display(pd_data_class)
-        if self.class_eval.dataset.infos.get_dist().keys() != 0:
-            total_result = self.class_eval.get_total_result(fields=fields, confidence=confidence)
+        pd_data_detection['Pixel level'] = pd_data_segment['bad']
+        display(pd_data_detection)
+        if self.detection_eval.dataset.infos.get_dist().keys() != 0:
+            total_result = self.classes_eval.get_total_result(fields=fields, confidence=self.classes_eval.get_confidence())
             iou_index = get_iou_index(self.segment_eval.dataset_view, pd_data_segment)
             iou = iou_index[0].item()
             total_result['IOU'] = iou
@@ -867,10 +870,11 @@ class AnomalyEval:
         self.segment_eval.export_error_to_dltp(dltp_path, confidence = confidence, on_select=on_select)
 
     def show_over_miss_result(self):
-        return self.class_eval.show_over_miss_result()
+        UI = AnomalyOverMissResultUI(self.detection_eval)
+        return UI.show_over_miss_result()
 
     def show_pr_curve(self, fields=['test', 'val'], classes=None):
-        return self.class_eval.show_pr_curve(fields=fields, classes=classes, show_mAP=True, results=None)
+        return self.detection_eval.show_pr_curve(fields=fields, classes=classes, show_mAP=True, results=None)
 
     def show_confusion_matrix(self):
         UI = AnomalyConfusionUI(self)

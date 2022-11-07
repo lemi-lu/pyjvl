@@ -7,14 +7,20 @@ __all__ = ['scale_to_real', 'real_to_scale', 'ltwh_to_xywh', 'xywh_to_ltwh', 'lt
            'rot_boxes_to_kps', 'kps_to_rot_boxes', 'calc_box_iou', 'calc_rot_box_iou']
 
 import numpy as np
+import torch
 import cv2
 import math
 
 
 def scale_to_real(box, img_shape):
     '''
-    box or rot_box coordinate from 0~1 to 0~max_pixel
-    or polygon from 0~1 to 0~max_pixel
+    transform coordinator from 0~1 to real coordinator
+    support box, rot_box or polygon
+    support box: xywh, ltrb, ltwh likes [a, b, c, d]
+    support rot_box xywht, ltrbt, ltwht likes [a, b, c, d, angle]
+    support polygon [(x1,y1),(x2,y2), ...]
+    Data Type support int, float, np.ndarray, torch.tensor
+    img_shape should be a tuple of nonzero value likes (img_width, img_height)
     '''
     real_w = img_shape[1]
     real_h = img_shape[0]
@@ -23,34 +29,53 @@ def scale_to_real(box, img_shape):
             return [box[0] * real_w, box[1] * real_h, box[2] * real_w, box[3] * real_h]
         else:
             return [box[0] * real_w, box[1] * real_h, box[2] * real_w, box[3] * real_h, box[4]]
+
+    elif type(box[0]).__module__ == 'numpy' and type(box[0]) is not np.ndarray:
+        if len(box) == 4:
+            return np.array([real_w, real_h, real_w, real_h]) * box
+        else:
+            return np.array([real_w, real_h, real_w, real_h, 1]) * box
+    elif type(box[0]).__module__ == 'torch' and box[0].dim()==0:
+        if len(box) == 4:
+            return torch.Tensor([real_w, real_h, real_w, real_h]) * box
+        else:
+            return torch.Tensor([real_w, real_h, real_w, real_h, 1]) * box
     else:
         polygon = box
-        new_polygon = []
-        for point in polygon:
-            new_point = [point[0] * real_w, point[1] * real_h]
-            new_polygon.append(new_point)
+        if type(polygon[0]) in [tuple, list]:
+            new_polygon = []
+            for point in polygon:
+                new_point = [point[0] * real_w, point[1] * real_h]
+                new_polygon.append(new_point)
+        elif type(polygon[0]) is np.ndarray:
+            new_polygon = []
+            for point in polygon:
+                new_point = point * np.array([real_w, real_h])
+                new_polygon.append(new_point)
+            new_polygon = np.array(new_polygon)
+        elif type(polygon[0]).__module__ == 'torch' and polygon[0].dim()==1:
+            new_polygon = []
+            for point in polygon:
+                new_point = point * torch.tensor([real_w, real_h])
+                new_polygon.append(new_point[None, :])
+            new_polygon = torch.cat(new_polygon, dim=0)
+        else:
+            raise ValueError('Unknown data type')
         return new_polygon
-
 
 def real_to_scale(box, img_shape):
     '''
-    box or rot_box coordinate from 0~max_pixel to 0~1
-    or polygon from 0~max_pixel to 0~1
+    transform coordinator from real coordinator to 0~1
+    support box, rot_box or polygon
+    support box: xywh, ltrb, ltwh likes [a, b, c, d]
+    support rot_box xywht, ltrbt, ltwht likes [a, b, c, d, angle]
+    support polygon [(x1,y1),(x2,y2), ...]
+    Data Type support int, float, np.ndarray, torch.tensor
+    img_shape should be a tuple of nonzero value likes (img_width, img_height)
     '''
-    real_w = img_shape[1]
-    real_h = img_shape[0]
-    if type(box[0]) in [float, int]:
-        if len(box) == 4:
-            return [box[0] / real_w, box[1] / real_h, box[2] / real_w, box[3] / real_h]
-        else:
-            return [box[0] / real_w, box[1] / real_h, box[2] / real_w, box[3] / real_h, box[4]]
-    else:
-        polygon = box
-        new_polygon = []
-        for point in polygon:
-            new_point = (point[0] / real_w, point[1] / real_h)
-            new_polygon.append(new_point)
-        return new_polygon
+    real_w = 1 / img_shape[1]
+    real_h = 1 / img_shape[0]
+    scale_to_real(box, (real_w, real_h))
 
 
 def rot_box_to_polygon(rot_box, flag=True):

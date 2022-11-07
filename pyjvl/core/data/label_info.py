@@ -1111,7 +1111,7 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
                 raise Exception("The label for anomaly detection is incorrect!"
                                 "\nplease check your label info carefully")
 
-    def to_classification(self, fix_good_conf=False):
+    def to_classification(self):
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
         if len(ground_truth_info['labels']) == 0:
@@ -1121,17 +1121,33 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
         bad_conf = 0
         if 'bad' in predict_info['labels']:
             bad_conf = round(np.max(np.array(predict_info['scores'])).item(),3)
-        if bad_conf != 0:
-            good_conf = 0
-        else:
-            good_conf = 1
-        if fix_good_conf:
-            class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, good_conf, bad_conf]})
-        else:
-            class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, 1-bad_conf, bad_conf]})
+        class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, 1-bad_conf, bad_conf]})
         class_info.split_type = self.split_type
         return class_info
-
+    
+    def to_objdetection(self, ignore_box=True):
+        ground_truth_info = self.get_ground_truth_info()
+        predict_info = self.get_predict_info()
+        if ignore_box:
+            box = [0, 0, self.image_size[0], self.image_size[1]]
+            if len(ground_truth_info['labels']) != 0:
+                new_labels = ['bad']
+                new_scores = [None]
+                new_boxes = [box]
+            else:
+                new_labels = []
+                new_scores = []
+                new_boxes = []
+            if 'bad' in predict_info['labels']:
+                bad_conf = round(np.max(np.array(predict_info['scores'])).item(),3)
+                new_labels.append('bad')
+                new_scores.append(bad_conf)
+                new_boxes.append(box)
+            detection_info = ObjDetectionLabelInfo({'labels':new_labels, 'scores':new_scores, 'boxes':new_boxes})
+            detection_info.split_type = self.split_type
+        else:
+            raise NotImplementedError
+        return detection_info
 
 
 class BaseLabelInfoList(list):
@@ -1440,11 +1456,20 @@ class AnomalyLabelInfoList(SemanticSegmLabelInfoList):
     def __init__(self, info_list):
         super(SemanticSegmLabelInfoList, self).__init__([AnomalyLabelInfo(info) for info in info_list])
 
-    def to_classification(self, fix_good_conf=False):
+    def to_classification(self):
         ''' convert to ClassificationLabelInfos
         '''
         infos = []
         for info in self:
-            class_info = info.to_classification(fix_good_conf=fix_good_conf)
+            class_info = info.to_classification()
             infos.append(class_info)
         return ClassificationLabelInfoList(infos)
+
+    def to_objdetection(self, ignore_box=True):
+        ''' convert to ObjDetectionLabelInfos
+        '''
+        infos = []
+        for info in self:
+            detection_info = info.to_objdetection(ignore_box=ignore_box)
+            infos.append(detection_info)
+        return ObjDetectionLabelInfoList(infos)

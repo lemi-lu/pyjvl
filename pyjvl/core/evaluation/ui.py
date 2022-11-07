@@ -12,7 +12,7 @@ from pyjvl.core.utilities.region import calc_polygon_iou
 from pyjvl.core.integrations.fiftyone.utils import get_session
 from ipywidgets import Output, HBox, VBox, widgets, interactive, interact, Layout
 
-__all__ = ['AnomalyConfusionUI', 'OverMissResultUI', 'SingleClassificationOverMissResultUI']
+__all__ = ['AnomalyConfusionUI', 'OverMissResultUI', 'AnomalyOverMissResultUI', 'SingleClassificationOverMissResultUI']
 
 
 def get_slider(name, value=0.5, min_max=(0,1)):
@@ -476,7 +476,7 @@ class AnomalyConfusionUI:
 
         self.OK_index = {}
         self.NG_index = {}
-        for index, info in enumerate(self.e.class_eval.dataset.infos):
+        for index, info in enumerate(self.e.classes_eval.dataset.infos):
             if info.split_type in fields:
                 g_info=info.get_ground_truth_info()
                 p_info=info.get_predict_info()
@@ -580,3 +580,34 @@ class AnomalyConfusionUI:
         output = VBox([b1, b2])
         self.get_fig(x=self.split_selector.value, y=self.slider.value)
         return output
+
+
+class AnomalyOverMissResultUI(OverMissResultUI):
+    def __init__(self, e):
+        super().__init__(e)
+    
+    def get_confidence_tab(self):
+        output = {}
+        for i in self.confidence_dict.keys():
+            confidence = self.confidence_dict[i]
+            self.e.conf_dict[i] = confidence
+            conf_local = int(confidence * 100)
+            iou_local = int(self.iou * 100)
+            output[i] = {'Confidence':confidence, 'Miss':self.miss_dict[i][iou_local][conf_local], 'Over':self.over_dict[i][iou_local][conf_local], 'Total':self.total_dict[i]}
+        output_tab = pd.DataFrame(output)
+        output_tab.loc['Confidence',:] = output_tab.loc['Confidence',:].map(lambda x:format(x,'.2f'))
+        output_tab.loc['Miss',:] = output_tab.loc['Miss',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Over',:] = output_tab.loc['Over',:].map(lambda x:format(int(x),'>10'))
+        output_tab.loc['Total',:] = output_tab.loc['Total',:].map(lambda x:format(int(x),'>10'))
+        confidence_tab = package_tab(output_tab.T)
+        display(confidence_tab)
+
+    def show_over_miss_result(self):
+        self.split_selector.observe(self.change_split)
+        self.add_button.on_click(self.add_conf)
+        self.subtract_button.on_click(self.sub_conf)
+
+        part1 = HBox([self.total_confidence_widget, self.add_button, self.subtract_button])
+        part2 = VBox([self.split_selector, part1, self.dropdown_interact])
+        part3 = HBox([part2, self.tab_show])
+        return VBox([self.confidence_tab_show, part3])
