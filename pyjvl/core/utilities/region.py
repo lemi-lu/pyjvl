@@ -45,6 +45,9 @@ def _cnt_to_polygon(cnt):
             max_area = area
             max_poly = poly_inter_shapely
 
+    if max_poly is None:
+        return []
+
     return np.array(list(max_poly.exterior.coords)[::-1][:-1], dtype=np.float64).reshape(-1, 2)
 
 
