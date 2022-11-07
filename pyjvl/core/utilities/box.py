@@ -29,17 +29,16 @@ def scale_to_real(box, img_shape):
             return [box[0] * real_w, box[1] * real_h, box[2] * real_w, box[3] * real_h]
         else:
             return [box[0] * real_w, box[1] * real_h, box[2] * real_w, box[3] * real_h, box[4]]
-
     elif type(box[0]).__module__ == 'numpy' and type(box[0]) is not np.ndarray:
         if len(box) == 4:
-            return np.array([real_w, real_h, real_w, real_h]) * box
+            return (np.array([real_w, real_h, real_w, real_h]) * box).to_list()
         else:
-            return np.array([real_w, real_h, real_w, real_h, 1]) * box
+            return (np.array([real_w, real_h, real_w, real_h, 1]) * box).to_list()
     elif type(box[0]).__module__ == 'torch' and box[0].dim()==0:
         if len(box) == 4:
-            return torch.Tensor([real_w, real_h, real_w, real_h]) * box
+            return (torch.Tensor([real_w, real_h, real_w, real_h]) * box).tolist()
         else:
-            return torch.Tensor([real_w, real_h, real_w, real_h, 1]) * box
+            return (torch.Tensor([real_w, real_h, real_w, real_h, 1]) * box).tolist()
     else:
         polygon = box
         if type(polygon[0]) in [tuple, list]:
@@ -75,7 +74,8 @@ def real_to_scale(box, img_shape):
     '''
     real_w = 1 / img_shape[1]
     real_h = 1 / img_shape[0]
-    scale_to_real(box, (real_w, real_h))
+    new_box = scale_to_real(box, (real_w, real_h))
+    return new_box
 
 
 def rot_box_to_polygon(rot_box, flag=True):
