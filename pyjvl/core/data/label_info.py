@@ -1152,7 +1152,7 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
 
 class BaseLabelInfoList(list):
     def sanity_check(self):
-        for item in tqdm(self):
+        for item in tqdm(self, leave=False, desc='sanity check:', delay=1):
             item.sanity_check()
 
     def merge(self, other):

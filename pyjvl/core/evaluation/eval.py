@@ -838,9 +838,8 @@ class AnomalyEval:
         self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
         self.classes_eval = SingleClassificationEval(classes_dataset, show=False)
         self.detection_eval = ObjDetectionEval(detection_dataset, show=False)
-        self.confidence = None
-        self.confidence_low = None
-        self.confidence_high = None
+        self.confidence_low = self.detection_eval.get_confidence()
+        self.confidence_high = self.detection_eval.get_confidence()
 
     def get_confidence(self):
         return self.detection_eval.get_confidence()
@@ -864,10 +863,27 @@ class AnomalyEval:
             total_result = total_result[['Accuracy','Hamming_distance', 'IOU', 'AUROC']]
             display(total_result)
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, on_select=False):
-        if confidence is None:
-            confidence = self.get_confidence()
-        self.segment_eval.export_error_to_dltp(dltp_path, confidence = confidence, on_select=on_select)
+    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+        self.segment_eval._check(dltp_path, on_select)
+        new_imgs = []
+        new_infos = []
+        if on_select:
+            if not self.segment_eval.show:
+                raise ValueError('not show dataset!')
+            for sample in self.segment_eval.session.view:
+                info = self.dataset.infos[sample.index]
+                new_imgs.append(sample.filepath)
+                new_infos.append(info)
+        else:
+            for sample in self.segment_eval.fiftyone_dataset:
+                true = sample.is_ground_truth_background
+                conf = sample.conf
+                if true and conf>self.confidence_low or not true and conf<self.confidence_high: 
+                    info = self.segment_eval.dataset.infos[sample.index]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+        new_dataset = self.segment_eval.dataset.__class__(new_imgs, new_infos)
+        new_dataset.to_dltp(dltp_path)
 
     def show_over_miss_result(self):
         UI = AnomalyOverMissResultUI(self.detection_eval)

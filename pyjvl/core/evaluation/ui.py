@@ -7,6 +7,7 @@ import plotly.graph_objs as go
 from plotly.subplots import make_subplots
 import numpy as np
 import pandas as pd
+import time
 from pyjvl.core.utilities.box import calc_box_iou, calc_rot_box_iou
 from pyjvl.core.utilities.region import calc_polygon_iou
 from pyjvl.core.integrations.fiftyone.utils import get_session
@@ -387,6 +388,7 @@ class AnomalyConfusionUI:
         id_index = [self.id_dict[i] for i in select_index]
         session = get_session()
         session.view = self.e.segment_eval.session.dataset.select(id_index)
+        time.sleep(1.5)
         session.refresh()
 
     def get_trace1(self, conf_list, OK_bin, NG_bin, max_conunt, start_conf, end_conf):
@@ -569,6 +571,8 @@ class AnomalyConfusionUI:
         if self.update_value:
             return
         fig = self.get_fig(x, y)
+        self.e.confidence_low = self.slider.value[0]
+        self.e.confidence_high = self.slider.value[1]
         display(fig)
         return
 
@@ -579,6 +583,8 @@ class AnomalyConfusionUI:
         b2 = HBox([self.fig, self.out])
         output = VBox([b1, b2])
         self.get_fig(x=self.split_selector.value, y=self.slider.value)
+        self.e.confidence_low = self.slider.value[0]
+        self.e.confidence_high = self.slider.value[1]
         return output
 
 

@@ -51,7 +51,7 @@ def thread_pool(func, items, num_workers='auto'):
 
     item_idxs = list(range(len(items)))
     worker_item_idxs = [item_idxs[i::num_workers] for i in range(num_workers)]
-    with trange(len(items)) as t:
+    with trange(len(items), leave=False, delay=1) as t:
         def _update_cb(i):
             item_idxs.remove(i)
             t.update()

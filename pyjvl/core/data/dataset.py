@@ -41,13 +41,11 @@ class BaseDataset:
         color_mode: one of [None, 'L', 'RGB']
         '''
         assert imgs is not None
-
         if len(imgs) > 0 and isinstance(imgs[0], str):
             imgs = [Path(img) for img in imgs]
         if isinstance(imgs, tuple):
             imgs = list(imgs)
         self.imgs = imgs
-
         if infos is None:
             infos = [None] * len(imgs)
         self.infos = self.infos_class(infos)
