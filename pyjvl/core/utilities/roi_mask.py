@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import numpy as np
 import os
 from .image import open_img, save_img
 from pathlib import Path
@@ -15,11 +16,13 @@ class ROI(dict):
         self.template_img_path = template_img_path
 
     def get(self, name, offset=None):
+        from pyjvl._C import Point
         rot_box = self[name]
         if offset is not None:
             x_off, y_off, angle_off = offset
             x,y,w,h,r = rot_box
-            rot_box = (x + x_off, y + y_off, w, h, r + angle_off)
+            pt = Point(x+x_off,y+y_off).rot(np.deg2rad(-angle_off), Point(0,0))
+            rot_box = (pt.x, pt.y, w, h, r + angle_off)
         return rot_box
 
     @classmethod
