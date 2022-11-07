@@ -498,7 +498,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             item = self[i]
             xywh = ltrb_to_xywh(item['box'])
             rot_box = xywh + [0]
-            if calc_rot_box_iou(rot_box_roi, rot_box) > 0.1:
+            if calc_rot_box_iou(rot_box_roi, rot_box) > 0:
                 item = deepcopy(item)
                 item['box'] = Perspective(rot_box_roi).tfm_box(item['box'])
                 new_info.append(item)

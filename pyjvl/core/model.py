@@ -39,11 +39,6 @@ class GeneralModel(pl.LightningModule):
         self.test_metrics = nn.ModuleDict({} if metrics is None else get_callable_dict(deepcopy(metrics)))
         self.learning_rate = learning_rate
 
-        self.save_hyperparameters("learning_rate",
-                                  "optimizer",
-                                  "lr_scheduler",
-                                  ignore=["model", "backbone", "head", "proxy"])
-
     def configure_optimizers(self) -> Union[Optimizer, Tuple[List[Optimizer], List[_LRScheduler]]]:
         """Implement how optimizer and optionally learning rate schedulers should be configured."""
 

@@ -11,6 +11,7 @@ import time
 from pyjvl.core.utilities.box import calc_box_iou, calc_rot_box_iou
 from pyjvl.core.utilities.region import calc_polygon_iou
 from pyjvl.core.integrations.fiftyone.utils import get_session
+from IPython.display import display
 from ipywidgets import Output, HBox, VBox, widgets, interactive, interact, Layout
 
 __all__ = ['AnomalyConfusionUI', 'OverMissResultUI', 'AnomalyOverMissResultUI', 'SingleClassificationOverMissResultUI']

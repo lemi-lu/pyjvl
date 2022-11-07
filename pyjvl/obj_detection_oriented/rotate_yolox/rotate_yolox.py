@@ -42,7 +42,30 @@ class RotateYOLOX(RotateDetection):
                  lr_scheduler=None,
                  metrics=None,
                  learning_rate: Optional[float] = None):
-        self.save_hyperparameters()
+        self.hparams.update({
+            'data_info': data_info,
+            'backbone': backbone,
+            'out_indices': out_indices,
+            'out_channel': out_channel,
+            'last_maxpool': last_maxpool,
+            'pretrained': pretrained,
+            'clockwise': clockwise,
+            'feature_channels': feature_channels,
+            'conv_stacks': conv_stacks,
+            'act': act,
+            'box_score_thresh': box_score_thresh,
+            'box_nms_thresh': box_nms_thresh,
+            'box_detections_per_img': box_detections_per_img,
+            'use_l1': use_l1,
+            'depthwise': depthwise,
+            'loss_iou_w': loss_iou_w,
+            'loss_cls_w': loss_cls_w,
+            'loss_obj_w': loss_obj_w,
+            'optimizer': optimizer,
+            'lr_scheduler': lr_scheduler,
+            'metrics': metrics,
+            'learning_rate': learning_rate,
+            })
 
         super().__init__(data_info, backbone, out_indices, out_channel, last_maxpool,
                          pretrained,

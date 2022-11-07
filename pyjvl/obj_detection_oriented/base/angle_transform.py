@@ -58,7 +58,7 @@ def batch_dl_to_oc_new(rbbox):
     return batch_le_to_oc_new(batch_dl_to_le(rbbox))
 
 
-@torch.jit.script
+#@torch.jit.script
 def batch_ccw_to_cw(rbbox):
     """change angle representation from CCW to CW """
     return rbbox * torch.tensor([[1.0, 1.0, 1.0, 1.0, -1.0]], dtype=rbbox.dtype, device=rbbox.device)

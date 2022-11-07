@@ -101,7 +101,20 @@ class UFAD(GeneralModel):
         min_score_ok_percent (float): ok percent for calculate min score
         train_data_resampling_ratio (float): resampling training dataset for data augmentation
         '''
-        self.save_hyperparameters()
+        self.hparams.update({
+            'data_info': data_info,
+            'backbone': backbone,
+            'backbone_out_indices': backbone_out_indices,
+            'learning_rate': learning_rate,
+            'batch_size': batch_size,
+            'max_steps': max_steps,
+            'noise_std': noise_std,
+            'pretrained': pretrained,
+            'optimizer': optimizer,
+            'early_stop_patience_steps': early_stop_patience_steps,
+            'min_score_ok_percent': min_score_ok_percent,
+            'train_data_resampling_ratio': train_data_resampling_ratio
+            })
 
         super().__init__()
         self.build_model()

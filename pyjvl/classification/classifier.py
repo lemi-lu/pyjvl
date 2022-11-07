@@ -51,7 +51,17 @@ class Classifier(GeneralModel):
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None):
-        self.save_hyperparameters()
+        self.hparams.update({
+            'data_info': data_info,
+            'backbone': backbone,
+            'head': head,
+            'pool_type': pool_type,
+            'pretrained': pretrained,
+            'learning_rate': learning_rate,
+            'optimizer': optimizer,
+            'lr_scheduler': lr_scheduler,
+            'metrics': metrics
+            })
 
         metrics = self._build(len(data_info.labelset), metrics, data_info.multi_label)
 

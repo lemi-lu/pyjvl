@@ -70,7 +70,20 @@ class DynamicUnet(SegmentationModel):
             ``torch.nn.Module``: DynamicUnet
         """
 
-        self.save_hyperparameters()
+        self.hparams.update({
+            'data_info': data_info,
+            'encoder_name': encoder_name,
+            'encoder_depth': encoder_depth,
+            'pretrained': pretrained,
+            'decoder_use_batchnorm': decoder_use_batchnorm,
+            'decoder_channels': decoder_channels,
+            'decoder_attention_type': decoder_attention_type,
+            'in_channels': in_channels,
+            'learning_rate': learning_rate,
+            'optimizer': optimizer,
+            'lr_scheduler': lr_scheduler,
+            'metrics': metrics
+            })
 
         super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
 

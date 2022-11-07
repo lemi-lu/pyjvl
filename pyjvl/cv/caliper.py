@@ -1468,7 +1468,7 @@ class CrossLineAlignTool(CaliperUI):
         if type(img_path) is str:
             img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         elif type(img_path).__name__ == 'PosixPath':
-            self.img_path = str(img)
+            self.img_path = str(img_path)
             self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
             self.img_w = self.img.shape[1]
             self.img_h = self.img.shape[0]
@@ -1495,7 +1495,7 @@ class CrossLineAlignTool(CaliperUI):
             plt.cla()
             plt.imshow(self.img, cmap='gray')
             self._run(None)
-            if not self.reult.find:
+            if not self.result.find:
                 return None
             else:
                 return self.result.offset
