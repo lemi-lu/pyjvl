@@ -7,7 +7,7 @@ import cv2
 
 __all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons',
            'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou',
-           'box_to_rle', 'rle_scale', 'mask_to_box', 'box_scale']
+           'box_to_rle', 'rle_scale', 'mask_to_box', 'mask_to_boxes', 'box_scale']
 
 
 def _cnt_to_polygon(cnt):
@@ -89,11 +89,13 @@ def mask_to_box(mask):
     poly = mask_to_polygon(mask)
     if len(poly) == 0:
         return ()
-    l = np.min(poly[:, 0])
-    t = np.min(poly[:, 1])
-    r = np.max(poly[:, 0])
-    b = np.max(poly[:, 1])
-    return (l, t, r, b)
+    return polygon_to_bbox(poly)
+
+
+def mask_to_boxes(mask, area_threshold=25):
+    polys = mask_to_polygons(mask, area_threshold)
+    boxes = [polygon_to_bbox(poly) for poly in polys]
+    return boxes
 
 
 def box_scale(box, w_scale_ratio, h_scale_ratio):
@@ -113,7 +115,7 @@ def mask_to_polygons(mask, area_threshold=25):
     ret = cv2.findContours(mask, cv2.RETR_TREE,cv2.CHAIN_APPROX_SIMPLE)
     contours = ret[0] if len(ret) != 3 else ret[1]
     if not contours:
-        return None
+        return []
     areas = np.array([cv2.contourArea(cnt) for cnt in contours])
     polygons = []
     for cnt in contours:
@@ -177,7 +179,7 @@ def polygon_to_bbox(poly):
     x = poly[:, 0]
     y = poly[:, 1]
     l, r, t, b = min(x), max(x), min(y), max(y)
-    return [l, t, r, b]
+    return [float(l), float(t), float(r), float(b)]
 
 
 def calc_polygon_iou(poly1, poly2):

@@ -180,6 +180,9 @@ class BaseLabelInfo(dict):
     def to_sub_info(self, rot_box_roi):
         raise NotImplementedError
 
+    def to_master_info(self, rot_box_roi):
+        raise NotImplementedError
+
 
 class ClassificationLabelInfo(BaseLabelInfo):
     '''
@@ -494,14 +497,23 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
 
     def to_sub_info(self, rot_box_roi):
         new_info = self.__class__()
+        p = Perspective(rot_box_roi)
         for i in range(len(self['labels'])):
             item = self[i]
             xywh = ltrb_to_xywh(item['box'])
             rot_box = xywh + [0]
             if calc_rot_box_iou(rot_box_roi, rot_box) > 0:
                 item = deepcopy(item)
-                item['box'] = Perspective(rot_box_roi).tfm_box(item['box'])
+                item['box'] = p.tfm_box(item['box'])
                 new_info.append(item)
+        return new_info
+
+    def to_master_info(self, rot_box_roi):
+        new_info = deepcopy(self)
+        p = Perspective(rot_box_roi)
+        for i, box in enumerate(self['boxes']):
+            box = p.tfm_box(box, invert=True)
+            new_info['boxes'][i] = box
         return new_info
 
 

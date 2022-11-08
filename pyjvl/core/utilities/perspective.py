@@ -21,6 +21,7 @@ class Perspective:
         pts1 = np.array([left_top, right_top, left_bottom, right_bottom], dtype=np.float32)
         pts2 = np.float32([[0, 0], [self.dst_w, 0], [0, self.dst_h], [self.dst_w, self.dst_h]])
         self.m = cv2.getPerspectiveTransform(pts1, pts2)
+        self.inv_m = cv2.getPerspectiveTransform(pts2, pts1)
 
     def tfm_img(self, img):
         '''
@@ -31,7 +32,7 @@ class Perspective:
         '''
         return cv2.warpPerspective(img, self.m, (self.dst_w, self.dst_h))
 
-    def tfm_pts(self, pts):
+    def tfm_pts(self, pts, invert=False):
         '''
         In:
             pts: [(x, y), (x, y), ...]
@@ -40,7 +41,7 @@ class Perspective:
         Out:
             pts [(x, y), (x, y), ...]
         '''
-        m = self.m
+        m = self.inv_m if invert else self.m
         pts = np.array(pts).reshape(-1, 2)
         u = pts[:, 0]
         v = pts[:, 1]
@@ -52,20 +53,23 @@ class Perspective:
         pts[:, 1] = y
         return pts.ravel().tolist()
 
-    def tfm_box(self, box):
-        l, t, r, b = box[:4]
-        lt = self.tfm_pts((l, t))
-        lb = self.tfm_pts((l, b))
-        rt = self.tfm_pts((r, t))
-        rb = self.tfm_pts((r, b))
-        tfm_l = min([lt[0], lb[0], rt[0], rb[0], self.dst_w])
-        tfm_t = min([lt[1], lb[1], rt[1], rb[1], self.dst_h])
+    def tfm_box(self, box, invert=False):
+        l, t, r, b = box
+        lt = self.tfm_pts((l, t), invert)
+        lb = self.tfm_pts((l, b), invert)
+        rt = self.tfm_pts((r, t), invert)
+        rb = self.tfm_pts((r, b), invert)
+        tfm_l = min([lt[0], lb[0], rt[0], rb[0]])
+        tfm_t = min([lt[1], lb[1], rt[1], rb[1]])
         tfm_r = max([lt[0], lb[0], rt[0], rb[0], 0])
         tfm_b = max([lt[1], lb[1], rt[1], rb[1], 0])
 
         tfm_l = max(tfm_l, 0)
         tfm_t = max(tfm_t, 0)
-        tfm_r = min(tfm_r, self.dst_w)
-        tfm_b = min(tfm_b, self.dst_h)
+        if not invert:
+            tfm_l = min(tfm_l, self.dst_w)
+            tfm_t = min(tfm_t, self.dst_h)
+            tfm_r = min(tfm_r, self.dst_w)
+            tfm_b = min(tfm_b, self.dst_h)
 
-        return [tfm_l, tfm_t, tfm_r, tfm_b] + box[4:]
+        return [tfm_l, tfm_t, tfm_r, tfm_b]

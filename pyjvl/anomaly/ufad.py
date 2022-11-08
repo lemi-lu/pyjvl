@@ -26,7 +26,8 @@ from .backbones import ANOMALY_FEATURE_BACKBONES
 def _dump_features(features, prefix):
     ok_shape = tuple(features['ok'].shape)
     ng_shape = tuple(features['ng'].shape)
-    print(f'{prefix} features: good {ok_shape}, bad {ng_shape}')
+    mem_size = ((ok_shape[0] * ok_shape[1] + ng_shape[0] * ng_shape[1]) * 4)/(1024**3)
+    print(f'{prefix} features: good {ok_shape}, bad {ng_shape} mem_size: {mem_size} Gb')
 
 
 def _show_features_and_diffs(features, diffs, max_cnt=1000000):
@@ -358,22 +359,20 @@ class UFAD(GeneralModel):
             mask_i = mask[idx]
             image_size = input_size if image_sizes is None else image_sizes[idx]
             # split connected area
-            num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(mask_i, connectivity=8)
             boxes, scores = [], []
-            for k in range(1, num_labels):
-                mask_i_k = label == k
-                box = mask_to_box(mask_i_k)
-                if len(box) > 0:
-                    rle = box_scale(box, w_scale_ratio, h_scale_ratio)
-                    if box_tfm is not None:
-                        box = box_tfm(box, image_size)
-                    else:
-                        _h_scale_ratio = image_size[0] / input_size[0]
-                        _w_scale_ratio = image_size[1] / input_size[1]
-                        box = box_scale(box, _w_scale_ratio, _h_scale_ratio)
-                    score = (amap_i * mask_i_k).max()
-                    boxes.append(rle)
-                    scores.append(score)
+            _boxes = mask_to_boxes(mask_i, 0)
+            for box in _boxes:
+                l,t,r,b = np.int0(box)
+                score = amap_i[t:b+1, l:r+1].max()
+                box = box_scale(box, w_scale_ratio, h_scale_ratio)
+                if box_tfm is not None:
+                    box = box_tfm(box, image_size)
+                else:
+                    _h_scale_ratio = image_size[0] / input_size[0]
+                    _w_scale_ratio = image_size[1] / input_size[1]
+                    box = box_scale(box, _w_scale_ratio, _h_scale_ratio)
+                boxes.append(box)
+                scores.append(score)
             labels = ['bad'] * len(boxes)
             pred_info = {'labels': labels, 'boxes': boxes, 'scores': scores}
             outputs.append(pred_info)
