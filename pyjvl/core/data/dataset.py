@@ -784,11 +784,11 @@ class ClassificationDataset(BaseDataset):
         item['img'] = tfm(image=item['img'])['image']
         return item
 
-    def eval(self):
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
         if self.dataset_info().multi_label:
-            return MultiClassificationEval(self)
+            return MultiClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
         else:
-            return SingleClassificationEval(self)
+            return SingleClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
 
 class ObjDetectionDataset(BaseDataset):
@@ -830,8 +830,8 @@ class ObjDetectionDataset(BaseDataset):
         item['info'] = info
         return item
 
-    def eval(self):
-        return ObjDetectionEval(self)
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
+        return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
 
 class ObjDetectionOrientedDataset(BaseDataset):
@@ -848,8 +848,8 @@ class ObjDetectionOrientedDataset(BaseDataset):
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def eval(self):
-        return ObjDetectionOrientedEval(self)
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
+        return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
 
 class InstanceSegmDataset(BaseDataset):
@@ -866,8 +866,8 @@ class InstanceSegmDataset(BaseDataset):
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def eval(self):
-        return InstanceSegmEval(self)
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
+        return InstanceSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
 
 class SemanticSegmDataset(BaseDataset):
@@ -909,8 +909,8 @@ class SemanticSegmDataset(BaseDataset):
         dataset.save()
         return dataset
 
-    def eval(self):
-        return SemanticSegmEval(self)
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
+        return SemanticSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
 
 class AnomalyDataset(SemanticSegmDataset):
@@ -972,8 +972,8 @@ class AnomalyDataset(SemanticSegmDataset):
         infos = self.infos.to_objdetection(ignore_box=ignore_box)
         return ObjDetectionDataset(imgs=imgs, infos=infos)
 
-    def eval(self):
-        return AnomalyEval(self)
+    def eval(self, show=True, show_chart=False, compute_matedata=False):
+        return AnomalyEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
 
     def random_split(self, train_pct=0.6, train_only_good=True):
         '''

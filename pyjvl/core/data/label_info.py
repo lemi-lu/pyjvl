@@ -952,9 +952,9 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         predict_info = self.get_predict_info()
         labelset = dataset_info.labelset
         if len(predict_info['scores']) == 0:
-            sample['conf'] = 0
+            sample['conf'] = float(0)
         else:
-            sample['conf'] = np.max(np.array(predict_info['scores'])).item()
+            sample['conf'] = float(np.max(np.array(predict_info['scores'])).item())
         ground_truth_mask = ground_truth_info.to_mask(dataset_info.labelset)
         ground_truth_mask = cv2.resize(ground_truth_mask,
                                        (int(ground_truth_mask.shape[1] / 4), int(ground_truth_mask.shape[0] / 4)),

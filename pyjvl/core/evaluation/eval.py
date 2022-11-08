@@ -838,8 +838,8 @@ class AnomalyEval:
         self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
         self.classes_eval = SingleClassificationEval(classes_dataset, show=False)
         self.detection_eval = ObjDetectionEval(detection_dataset, show=False)
-        self.confidence_low = self.detection_eval.get_confidence()
-        self.confidence_high = self.detection_eval.get_confidence()
+        self.confidence_low = self.detection_eval.get_confidence()['bad']
+        self.confidence_high = self.detection_eval.get_confidence()['bad']
 
     def get_confidence(self):
         return self.detection_eval.get_confidence()
