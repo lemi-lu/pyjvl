@@ -72,8 +72,8 @@ def real_to_scale(box, img_shape):
     Data Type support int, float, np.ndarray, torch.tensor
     img_shape should be a tuple of nonzero value likes (img_width, img_height)
     '''
-    real_w = 1 / img_shape[1]
-    real_h = 1 / img_shape[0]
+    real_w = 1 / img_shape[0]
+    real_h = 1 / img_shape[1]
     new_box = scale_to_real(box, (real_w, real_h))
     return new_box
 
