@@ -419,7 +419,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             return new_box
 
         if box_size is None:
-            box_size = [0, 0, self.image_size[0], self.image_size[1]]
+            box_size = [0, 0, self.image_size[1], self.image_size[0]]
 
         new_info = deepcopy(self)
         x_min, y_min, x_max, y_max = box_size
@@ -832,7 +832,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             return None
 
         if box_size is None:
-            box_size = [0, 0, self.image_size[0], self.image_size[1]]
+            box_size = [0, 0, self.image_size[1], self.image_size[0]]
 
         new_info = deepcopy(self)
         new_polygons = []
@@ -1136,12 +1136,12 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
         class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, 1-bad_conf, bad_conf]})
         class_info.split_type = self.split_type
         return class_info
-    
+
     def to_objdetection(self, ignore_box=True):
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
         if ignore_box:
-            box = [0, 0, self.image_size[0], self.image_size[1]]
+            box = [0, 0, self.image_size[1], self.image_size[0]]
             if len(ground_truth_info['labels']) != 0:
                 new_labels = ['bad']
                 new_scores = [None]
