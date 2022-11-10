@@ -16,9 +16,13 @@ class ROI(dict):
         self.template_img_path = template_img_path
 
     def filter(self, name_list):
-        new = self.copy()
-        for name in name_list:
-            if name in new:
+        '''
+        name_list (list): roi_name not in this list will be remove
+        '''
+        from copy import deepcopy
+        new = deepcopy(self)
+        for name in self.keys():
+            if name not in name_list:
                 new.pop(name)
         return new
 
