@@ -18,6 +18,29 @@ from ..core.losses import IOUloss
 from .points_to_bbox import TRANSFORM_METHODS
 from ...core.registry import Registry
 
+@torch.no_grad()
+@torch.jit.script
+def _dark_trik(obj_preds, cls_preds, fg_masks, cls_targets):
+    mark_scores = obj_preds[fg_masks]
+    if len(mark_scores) == 0:
+        return torch.ones_like(obj_preds)
+    mask = torch.zeros_like(obj_preds)  # In the middle region maybe wrong or missing labels, ignore its.
+
+    cls_targets = cls_targets.argmax(dim=-1)
+    prefer = cls_preds.argmax(dim=-1)
+    for cls_target in cls_targets:
+        prefer_cls_mask = prefer == cls_target
+        mark_scores = obj_preds[prefer_cls_mask] # Get scores for current class.
+        if len(mark_scores) == 0:
+            continue
+        max_mark_scores = mark_scores.max()      # The max score for current class.
+        cluster = mask[prefer_cls_mask]
+        cluster[mark_scores < max_mark_scores * 0.1] = 1
+        cluster[mark_scores > max_mark_scores * 0.8] = 1
+        mask[prefer_cls_mask] = cluster
+    mask[fg_masks] = 1
+    return mask
+
 
 class PointsXHead(nn.Module):
     transform_methods: Registry = TRANSFORM_METHODS
@@ -416,12 +439,16 @@ class PointsXHead(nn.Module):
         if self.use_l1:
             l1_targets = torch.cat(l1_targets, 0)
 
+        obj_preds = obj_preds.view(-1, 1)
+
+        mask = _dark_trik(obj_preds,  cls_preds.view(-1, self.num_classes), fg_masks, cls_targets)
+
         num_fg = max(num_fg, 1)
         loss_iou = (
                        self.iou_loss(bbox_preds.view(-1, 4)[fg_masks], reg_targets)
                    ).sum() / num_fg
         loss_obj = (
-                       self.bcewithlog_loss(obj_preds.view(-1, 1), obj_targets)
+                           mask * self.bcewithlog_loss(obj_preds, obj_targets)
                    ).sum() / num_fg
         loss_cls = (
                        self.bcewithlog_loss(
