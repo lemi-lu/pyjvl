@@ -15,6 +15,13 @@ class ROI(dict):
         super().__init__({name: rot_box for name, rot_box in zip (name_list, rot_box_list)})
         self.template_img_path = template_img_path
 
+    def filter(self, name_list):
+        new = self.copy()
+        for name in name_list:
+            if name in new:
+                new.pop(name)
+        return new
+
     def get(self, name, offset=None):
         from pyjvl._C import Point
         rot_box = self[name]
