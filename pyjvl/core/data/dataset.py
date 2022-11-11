@@ -677,8 +677,9 @@ class BaseDataset:
 
         samples = []
         for dataset_name in fo.list_datasets():
-            if dataset_name.startswith('temp_') and (
-                    now_time - datetime.strptime(dataset_name[5:],
+            if dataset_name.startswith('temp_') and len(dataset_name) > 29:
+                dataset_name = dataset_name[:29]
+            if dataset_name.startswith('temp_') and (now_time - datetime.strptime(dataset_name[5:],
                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
@@ -692,7 +693,7 @@ class BaseDataset:
         dataset.classes = {'ground_truth': self.labelset(), 'predictions': self.labelset()}
         return dataset
 
-    def show(self, in_jupyter=False, show_chart=False, compute_matedata=False):
+    def show(self, name=None, in_jupyter=False, show_chart=False, compute_matedata=False):
         '''
         Displays A fiftyone dataset,
         which is displayed in jupyter if the in_jupyter is True
@@ -700,7 +701,7 @@ class BaseDataset:
         if split_label: The label axis will distinguish between prediction and ground truth
         '''
         from IPython.display import display
-        fiftyone_dataset = self.to_fiftyone()
+        fiftyone_dataset = self.to_fiftyone(name=name)
         if compute_matedata:
             fiftyone_dataset.compute_metadata()
         show_fiftyone_dataset(fiftyone_dataset, in_jupyter)

@@ -126,7 +126,7 @@ class BaseLabelInfo(dict):
         raise NotImplementedError
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
@@ -209,11 +209,11 @@ class ClassificationLabelInfo(BaseLabelInfo):
         return info_t
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, dataset_info)
+        info = super().from_sample(sample, labelset)
         if sample.ground_truth.__class__.__name__ == 'Classification':
             info.append({'label': sample.ground_truth.label})
         else:
@@ -313,11 +313,11 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
         return info_t
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, dataset_info)
+        info = super().from_sample(sample, labelset)
         for detection in sample.ground_truth.detections:
             label = detection.label
             box = detection.bounding_box
@@ -553,14 +553,15 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             self['rot_boxes'] = []
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, dataset_info)
+        info = super().from_sample(sample, labelset)
         for Polyline in sample.ground_truth.polylines:
             label = Polyline.label
-            polygon = Polyline.points
+            polygon = Polyline.points[0]
+            polygon = [list(i) for i in polygon]
             polygon = scale_to_real(polygon, info.image_size)
             rot_box = polygon_to_rot_box(polygon)
             info.append({'label': label, 'rot_box': rot_box})
@@ -736,16 +737,16 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             self['polygons'] = []
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, dataset_info)
+        info = super().from_sample(sample, labelset)
         for Polyline in sample.ground_truth.polylines:
             label = Polyline.label
-            polygon = Polyline.points[0]
+            polygon = [list(i) for i in Polyline.points[0]]
             polygon = scale_to_real(polygon, info.image_size)
-            info.append({'label': label, 'polygon': np.ndarray(polygon, dtype=np.float64)})
+            info.append({'label': label, 'polygon': np.array(polygon, dtype=np.float64)})
         return info
 
     def to_sample(self, img_path, dataset_info=None):
@@ -757,25 +758,25 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
         ground_truth_info = self.get_ground_truth_info()
         predict_info = self.get_predict_info()
         labelset = dataset_info.labelset
-        sample['ground_truth'] = fo.Polylines(
-            polylines=[fo.Polyline(label=label, closed=True, filled=True,
-                                   points=[real_to_scale(polygon, img_shape=self.image_size)]) for
-                       index, (label, polygon) in
-                       enumerate(zip(ground_truth_info['labels'], ground_truth_info['polygons']))])
+        polygons = []
+        for index, (label, polygon) in enumerate(zip(ground_truth_info['labels'], ground_truth_info['polygons'])):
+            polygon = [tuple(i) for i in real_to_scale(polygon, img_shape=self.image_size)]
+            polygons.append(fo.Polyline(label=label, closed=True, filled=True, points=[polygon]))
+        sample['ground_truth'] = fo.Polylines(polylines=polygons)
         if len(predict_info['labels']) == 0:
             return sample
+
         polygons = []
-        for index, (label, score, polygon) in enumerate(
-                zip(predict_info['labels'], predict_info['scores'], predict_info['polygons'])):
+        for index, (label, score, polygon) in enumerate(zip(predict_info['labels'], predict_info['scores'], predict_info['polygons'])):
             if label is None:
                 break
-            polygon = [real_to_scale(polygon, self.image_size)]
+            polygon = [tuple(i) for i in real_to_scale(polygon, self.image_size)]
             polygons.append(
                 fo.Polyline(
                     label=label,
                     index=index,
                     closed=True,
-                    points=polygon,
+                    points=[polygon],
                     confidence=score,
                     filled=True,
                 )
@@ -940,17 +941,15 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             self['regions'] = []
 
     @classmethod
-    def from_sample(cls, sample, dataset_info=None):
+    def from_sample(cls, sample, labelset=None):
         '''
         read info from fiftyone sample
         '''
-        info = super().from_sample(sample, dataset_info)
+        info = super().from_sample(sample, labelset)
         mask = sample.ground_truth.mask
         mask = cv2.resize(mask, (mask.shape[1] * 4, mask.shape[0] * 4),
                           interpolation=cv2.INTER_NEAREST)
-        labels, regions = info.from_mask(mask, dataset_info.labelset)
-        for label, region in zip(labels, regions):
-            info.append({'label': label, 'region': region})
+        info = info.from_mask(mask, labelset)
         return info
 
     def to_sample(self, img_path, dataset_info=None):

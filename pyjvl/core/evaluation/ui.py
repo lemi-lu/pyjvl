@@ -592,7 +592,7 @@ class AnomalyConfusionUI:
 class AnomalyOverMissResultUI(OverMissResultUI):
     def __init__(self, e):
         super().__init__(e)
-    
+
     def get_confidence_tab(self):
         output = {}
         for i in self.confidence_dict.keys():
