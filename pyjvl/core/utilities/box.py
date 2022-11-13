@@ -262,7 +262,9 @@ def calc_box_iou(box1, box2):
     sbox1 = (x2 - x1) * (y2 - y1)
     sbox2 = (a2 - a1) * (b2 - b1)
     union = sbox1 + sbox2 - inter
-    iou = inter / union
+    iou = 0
+    if union != 0:
+        iou = inter / union
     return iou
 
 def calc_rot_box_iou(rot_box1, rot_box2):

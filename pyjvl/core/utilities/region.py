@@ -85,16 +85,33 @@ def mask_to_polygon(mask):
     return poly
 
 
+def _cnt_to_box(cnt):
+    cnt = cnt.reshape(-1, 2)
+    l = cnt[:, 0].min()
+    t = cnt[:, 1].min()
+    r = cnt[:, 0].max() + 1
+    b = cnt[:, 1].max() + 1
+    return [l,t,r,b]
+
+
 def mask_to_box(mask):
-    poly = mask_to_polygon(mask)
-    if len(poly) == 0:
-        return ()
-    return polygon_to_bbox(poly)
+    mask = mask.astype(np.uint8)
+    ret = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    contours = ret[0] if len(ret) != 3 else ret[1]
+    if not contours:
+        return []
+    areas = np.array([cv2.contourArea(cnt) for cnt in contours])
+    cnt = contours[areas.argmax()]
+    return _cnt_to_box(cnt)
 
 
-def mask_to_boxes(mask, area_threshold=25):
-    polys = mask_to_polygons(mask, area_threshold)
-    boxes = [polygon_to_bbox(poly) for poly in polys]
+def mask_to_boxes(mask):
+    mask = mask.astype(np.uint8)
+    ret = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    contours = ret[0] if len(ret) != 3 else ret[1]
+    if not contours:
+        return []
+    boxes = [_cnt_to_box(cnt) for cnt in contours]
     return boxes
 
 
@@ -112,11 +129,10 @@ def mask_to_polygons(mask, area_threshold=25):
         polygons (list of poly): [[[x1,y1],[x2,y2],...], [[x1,y1],[x2,y2],...], ...]
     '''
     mask = mask.astype(np.uint8)
-    ret = cv2.findContours(mask, cv2.RETR_TREE,cv2.CHAIN_APPROX_SIMPLE)
+    ret = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
     contours = ret[0] if len(ret) != 3 else ret[1]
     if not contours:
         return []
-    areas = np.array([cv2.contourArea(cnt) for cnt in contours])
     polygons = []
     for cnt in contours:
         if cv2.contourArea(cnt) > area_threshold:

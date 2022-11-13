@@ -16,7 +16,7 @@ from types import FunctionType
 from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence, List, Dict
 from pytorch_lightning.loops import FitLoop
 from torch.utils.data import DataLoader
-from pyjvl.core.data import DatasetInfo
+from pyjvl.core.data import DatasetInfo, ObjDetectionLabelInfoList, AnomalyLabelInfoList
 from pyjvl.core.model import GeneralModel
 from pyjvl.core.utilities import *
 from pyjvl.core.registry import Registry
@@ -283,7 +283,8 @@ class UFAD(GeneralModel):
         self.trainer.fit_loop = _CustomFitLoop()
         return opt_reconstructer, opt_diffpredictor
 
-    def predict(self, x, image_sizes=None, rle_tfm=None, score_thresh=0.05,
+    def predict(self, x, image_sizes=None, rle_tfm=None,
+            score_thresh=0.05, area_thresh=0,
             border_coef=1.618, border_ratio=0.05, to_objdet_info=False):
         '''
         x (torch.tensor (n, c, h, w)): input image
@@ -293,22 +294,22 @@ class UFAD(GeneralModel):
         border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
                                  1.0 means no weakening
         border_ratio (0.05): border_size / image_size
-        to_objdet_info (bool): output ObjdetLabelInfoList is out_objdet_info is true for speedup
+        to_objdet_info (bool): output ObjDetectionLabelInfoList is out_objdet_info is true for speedup
 
         out:
             AnomalyLabelInfoList if to_objdet_info is False
-            ObjdetLabelInfoList if to_objdet_info is True
+            ObjDetectionLabelInfoList if to_objdet_info is True
         '''
         x = x.to(self.device)
         input_size = x.shape[-2:]
         amap = self.forward(x).cpu().numpy()
         infos = None
         if to_objdet_info:
-            infos = UFAD.box_post_process(amap, score_thresh=score_thresh,
+            infos = UFAD.box_post_process(amap, score_thresh=score_thresh, area_thresh=area_thresh,
                     input_size=input_size, image_sizes=image_sizes, box_tfm=rle_tfm,
                     border_coef=border_coef, border_ratio=border_ratio)
         else:
-            infos = UFAD.rle_post_process(amap, score_thresh=score_thresh,
+            infos = UFAD.rle_post_process(amap, score_thresh=score_thresh, area_thresh=area_thresh,
                     input_size=input_size, image_sizes=image_sizes, rle_tfm=rle_tfm,
                     border_coef=border_coef, border_ratio=border_ratio)
         return infos
@@ -329,7 +330,8 @@ class UFAD(GeneralModel):
         return amap
 
     @classmethod
-    def box_post_process(cls, amap, input_size, image_sizes=None, box_tfm=None, score_thresh=0.05,
+    def box_post_process(cls, amap, input_size, image_sizes=None, box_tfm=None,
+            score_thresh=0.05, area_thresh=0,
             border_coef=1.618, border_ratio=0.05):
         '''
         amap (numpy.ndarray NxHxW): model outputs
@@ -344,7 +346,7 @@ class UFAD(GeneralModel):
         border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
                                  1.0 means no weakening
         border_ratio (0.05): border_size / image_size
-        out: AnomalyLabelInfoList
+        out: ObjDetectionLabelInfoList
         '''
         amap = cls.border_weaken(amap, border_coef, border_ratio)
         w_scale_ratio = input_size[-1] / amap.shape[-1]
@@ -358,12 +360,16 @@ class UFAD(GeneralModel):
             amap_i = amap[idx]
             mask_i = mask[idx]
             image_size = input_size if image_sizes is None else image_sizes[idx]
+            num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(mask_i, connectivity=8)
             # split connected area
             boxes, scores = [], []
-            _boxes = mask_to_boxes(mask_i, 0)
-            for box in _boxes:
-                l,t,r,b = np.int0(box)
-                score = amap_i[t:b+1, l:r+1].max()
+            for k in range(1, num_labels):
+                l_x, l_y, l_w, l_h, l_area = stats[k]
+                if l_area < area_thresh:
+                    continue
+                box = [l_x, l_y, l_x + l_w, l_y + l_h]
+                mask_i_k = label == k
+                score = (amap_i * mask_i_k).max()
                 box = box_scale(box, w_scale_ratio, h_scale_ratio)
                 if box_tfm is not None:
                     box = box_tfm(box, image_size)
@@ -376,10 +382,11 @@ class UFAD(GeneralModel):
             labels = ['bad'] * len(boxes)
             pred_info = {'labels': labels, 'boxes': boxes, 'scores': scores}
             outputs.append(pred_info)
-        return outputs
+        return ObjDetectionLabelInfoList(outputs).nms()
 
     @classmethod
-    def rle_post_process(cls, amap, input_size, image_sizes=None, rle_tfm=None, score_thresh=0.05,
+    def rle_post_process(cls, amap, input_size, image_sizes=None, rle_tfm=None,
+            score_thresh=0.05, area_thresh=0,
             border_coef=1.618, border_ratio=0.05):
         '''
         amap (numpy.ndarray NxHxW): model outputs
@@ -411,6 +418,9 @@ class UFAD(GeneralModel):
             num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(mask_i, connectivity=8)
             regions, scores = [], []
             for k in range(1, num_labels):
+                l_x, l_y, l_w, l_h, l_area = stats[k]
+                if l_area < area_thresh:
+                    continue
                 mask_i_k = label == k
                 rle = mask_to_rle(mask_i_k)
                 if len(rle) > 0:
@@ -427,7 +437,7 @@ class UFAD(GeneralModel):
             labels = ['bad'] * len(regions)
             pred_info = {'labels': labels, 'regions': regions, 'scores': scores}
             outputs.append(pred_info)
-        return outputs
+        return AnomalyLabelInfoList(outputs)
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
