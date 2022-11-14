@@ -353,7 +353,7 @@ class UFAD(GeneralModel):
         h_scale_ratio = input_size[-2] / amap.shape[-2]
 
         # to mask
-        mask = np.uint8(amap > score_thresh)
+        mask = np.uint8(amap > 0)
 
         outputs = []
         for idx in range(mask.shape[0]):
@@ -370,6 +370,8 @@ class UFAD(GeneralModel):
                 box = [l_x, l_y, l_x + l_w, l_y + l_h]
                 mask_i_k = label == k
                 score = (amap_i * mask_i_k).max()
+                if score < score_thresh:
+                    continue
                 box = box_scale(box, w_scale_ratio, h_scale_ratio)
                 if box_tfm is not None:
                     box = box_tfm(box, image_size)
@@ -407,7 +409,7 @@ class UFAD(GeneralModel):
         h_scale_ratio = input_size[-2] / amap.shape[-2]
 
         # to mask
-        mask = np.uint8(amap > score_thresh)
+        mask = np.uint8(amap > 0)
 
         outputs = []
         for idx in range(mask.shape[0]):
@@ -422,6 +424,9 @@ class UFAD(GeneralModel):
                 if l_area < area_thresh:
                     continue
                 mask_i_k = label == k
+                score = (amap_i * mask_i_k).max()
+                if score < score_thresh:
+                    continue
                 rle = mask_to_rle(mask_i_k)
                 if len(rle) > 0:
                     rle = rle_scale(rle, w_scale_ratio, h_scale_ratio)
@@ -431,7 +436,6 @@ class UFAD(GeneralModel):
                         _h_scale_ratio = image_size[0] / input_size[0]
                         _w_scale_ratio = image_size[1] / input_size[1]
                         rle = rle_scale(rle, _w_scale_ratio, _h_scale_ratio)
-                    score = (amap_i * mask_i_k).max()
                     regions.append(rle)
                     scores.append(score)
             labels = ['bad'] * len(regions)
