@@ -4,7 +4,7 @@ Copyright (C) 2022 JABIL
 '''
 
 __all__ = ['SingleClassificationEval', 'MultiClassificationEval', 'ObjDetectionEval', 'ObjDetectionOrientedEval',
-           'InstanceSegmEval', 'SemanticSegmEval', 'AnomalyEval']
+           'InstanceSegmEval', 'SemanticSegmEval', 'AnomalyEval', 'read_eval_from_pkl']
 
 from .utils import *
 from .ui import *
@@ -13,9 +13,22 @@ import numpy as np
 from copy import deepcopy
 from tqdm.autonotebook import tqdm
 import os
+import json
 from ..integrations.fiftyone.utils import get_session
 
 pd.set_option("display.max_columns", 100)
+
+def read_eval_from_pkl(pkl_path):
+    import pickle
+    with open(pkl_path, 'rb') as f:
+        save_dict = pickle.load(f)
+    class_name = save_dict['class_name']
+    if class_name == 'AnomalyEval':
+        return AnomalyEval.from_pkl(pkl_path)
+    else:
+        return BaseEval._from_save_dict(save_dict)
+
+
 class BaseEval:
     def __init__(self, dataset, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
         self.show_chart = show_chart
@@ -84,15 +97,30 @@ class BaseEval:
 
         save_dict = {}
         save_dict['dataset'] = self.dataset
+        save_dict['name'] = self.name
+        save_dict['class_name'] = class_name
         save_dict['fiftyone_dataset'] = self.fiftyone_dataset.to_json()
         save_dict['save_class'] = save_class
         return save_dict
 
-    def to_pkl(self, save_path):
+    def _make_dir_not_exist(self, save_dir):
+        dir_name = os.path.dirname(save_dir)
+        if not os.path.exists(dir_name):  # os模块判断并创建
+            os.mkdir(dir_name)
+
+    def _save_template_ipynb(self, save_path):
+        import shutil
+        origin_path = os.path.join(os.path.dirname(__file__), 'resource', 'evaluate_template.ipynb')
+        shutil.copy(origin_path, save_path)
+
+    def to_pkl(self, save_path, save_jupyter=True):
         import pickle
         save_dict = self._get_save_dict()
+        dir_path = os.path.dirname(save_path)
         with open(save_path, 'wb') as f:
             pickle.dump(save_dict, f)
+        if save_jupyter:
+            self._save_template_ipynb(os.path.join(dir_path, 'evaluate_template.ipynb'))
 
     @classmethod
     def _from_save_dict(cls, save_dict):
@@ -100,7 +128,10 @@ class BaseEval:
         from datetime import datetime
         import fiftyone as fo
         now_time = datetime.now()
-        name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
+        if save_dict['name'] is None:
+            name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
+        else:
+            name = save_dict['name']
         dataset = fo.Dataset(name, persistent=False, overwrite=True)
         save_class = save_dict['save_class']
         save_class.dataset = save_dict['dataset']
@@ -117,12 +148,12 @@ class BaseEval:
         save_class = cls._from_save_dict(save_dict)
         return save_class
 
-    def to_dist(self, save_dir, save_name):
-        import os
-        self.save_table_result(save_dir, save_name)
-        self.save_pr_curve(save_dir, save_name)
-        self.save_confusion_matrix(save_dir, save_name)
-        self.to_pkl(os.path.join(save_dir, save_name+'.pkl'))
+    def to_dist(self, save_dir):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
+        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'))
+        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
+        self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
 
     def show_dataset(self):        
         from IPython.display import display
@@ -249,11 +280,10 @@ class BaseEval:
         pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
         display(pd_data)
 
-    def save_table_result(self, save_dir, save_name, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
+    def save_table_result(self, save_dir, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
         pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
-        pd_data.to_csv(os.path.join(save_dir, 'part_tab_'+save_name+'.csv'))
+        self._make_dir_not_exist(save_dir)
+        pd_data.to_csv(save_dir)
 
     def _get_miss_over_tab(self, count_list, miss, over, true):
         count_list = np.array(count_list)
@@ -420,13 +450,11 @@ class BaseEval:
             self.session.plots.attach(plot)
         return plot
 
-    def save_confusion_matrix(self, save_dir, save_name, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_confusion_matrix(self, save_dir, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_confusion_matrix(fields=fields, confidence=confidence, iou=iou, classes=classes)
         img = fig._figure.to_image('png')
-        with open(os.path.join(save_dir, 'confusion_matrix_'+ save_name+'.png'), 'wb') as f:
+        with open(save_dir, 'wb') as f:
             f.write(img)
 
     def get_conf_dict(self, recalculate=False):
@@ -501,13 +529,11 @@ class BaseEval:
             self.session.view = self.dataset_view
         return plot
 
-    def save_pr_curve(self, save_dir, save_name, fields=['test', 'val'], classes=None, iou=0.5):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_pr_curve(self, save_dir, fields=['test', 'val'], classes=None, iou=0.5):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, iou=iou, show_mAP=False)
         if fig is not None:
-            fig.save(os.path.join(save_dir, 'pr_curve_'+ save_name+'.png'))
+            fig.save(save_dir)
 
     def sort_by(self, key, reverse=True):
         self.session.view = self.session.view.sort_by(key, reverse=reverse)
@@ -636,15 +662,14 @@ class SingleClassificationEval(BaseEval):
             total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
         display(total_pd_data)
 
-    def save_table_result(self, save_dir, save_name, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
-        import os
+    def save_table_result(self, save_dir, fields=['test', 'val'], confidence=None, iou=0.5, classes=None):
+        dir_path=os.path.dirname(save_dir)
         pd_data = self.get_table_result(fields=fields, confidence=confidence, iou=iou, classes=classes)
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
-        pd_data.to_csv(os.path.join(save_dir, 'part_tab_'+save_name+'.csv'))
+        self._make_dir_not_exist(save_dir)
+        pd_data.to_csv(save_dir)
         if self.dataset.infos.get_dist().keys() != 0:
             total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
-            total_pd_data.to_csv(os.path.join(save_dir, 'total_tab_'+save_name+'.csv'))
+            total_pd_data.to_csv(os.path.join(dir_path), 'total_tab.csv')
 
     def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
         '''
@@ -653,13 +678,11 @@ class SingleClassificationEval(BaseEval):
         plot = super().show_confusion_matrix(fields=fields, confidence=0, classes=classes)
         return plot
 
-    def save_confusion_matrix(self, save_dir, save_name, fields=['test', 'val'], classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_confusion_matrix(self, save_dir, fields=['test', 'val'], classes=None):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_confusion_matrix(fields=fields, classes=classes)
         img = fig._figure.to_image('png')
-        with open(os.path.join(save_dir, 'confusion_matrix_'+ save_name+'.png'), 'wb') as f:
+        with open(save_dir, 'wb') as f:
             f.write(img)
 
     def show_pr_curve(self, fields=['test', 'val'], classes=None, show_mAP=True, results=None):
@@ -679,13 +702,11 @@ class SingleClassificationEval(BaseEval):
         plot = super().show_pr_curve(fields=fields, classes=classes, show_mAP=show_mAP, results=results)
         return plot
 
-    def save_pr_curve(self, save_dir, save_name, fields=['test', 'val'], classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_pr_curve(self, save_dir, fields=['test', 'val'], classes=None):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, show_mAP=False)
         if fig is not None:
-            fig.save(os.path.join(save_dir, 'pr_curve_'+ save_name+'.png'))
+            fig.save(save_dir)
 
     def get_over_miss_result(self, fields=['test', 'val'], confidence=None):
         if 'OK' not in self.labelset and 'good' not in self.labelset:
@@ -772,20 +793,18 @@ class MultiClassificationEval(BaseEval):
                                            )
         return results
 
-    def to_dist(self, save_dir, save_name):
-        import os
-        self.save_table_result(save_dir, save_name)
-        self.save_pr_curve(save_dir, save_name)
-        self.to_pkl(os.path.join(save_dir, save_name+'.pkl'))
+    def to_dist(self, save_dir):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
+        self.save_pr_curve(os.path.join(save_dir, 'part_table.csv'))
+        self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
 
-    def save_pr_curve(self, save_dir, save_name, fields=['test', 'val'], classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_pr_curve(self, save_dir, fields=['test', 'val'], classes=None):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, show_mAP=False)
         if fig is not None:
             img = fig.to_image()
-            with open(os.path.join(save_dir, 'pr_curve_'+ save_name+'.png'), 'wb') as f:
+            with open(save_dir, 'wb') as f:
                 f.write(img)
 
     def show_confusion_matrix(self, fields=['test', 'val'], confidence=None, iou=0.5):
@@ -886,11 +905,11 @@ class SemanticSegmEval(BaseEval):
     def get_confidence(self):
         return None
 
-    def to_dist(self, save_dir, save_name):
-        import os
-        self.save_table_result(save_dir, save_name)
-        self.save_confusion_matrix(save_dir, save_name)
-        self.to_pkl(os.path.join(save_dir, save_name+'.pkl'))
+    def to_dist(self, save_dir):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
+        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
+        self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         mask_targets = deepcopy(self.fiftyone_dataset.default_mask_targets)
@@ -945,12 +964,10 @@ class SemanticSegmEval(BaseEval):
         pd_data = self.get_table_result(fields=fields)
         display(pd_data)
 
-    def save_table_result(self, save_dir, save_name, fields=['test', 'val']):
-        import os
+    def save_table_result(self, save_dir, fields=['test', 'val']):
         pd_data = self.get_table_result(fields=fields)
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
-        pd_data.to_csv(os.path.join(save_dir, 'part_tab_'+save_name+'.csv'))
+        self._make_dir_not_exist(save_dir)
+        pd_data.to_csv(save_dir)
 
     def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
         '''
@@ -974,13 +991,11 @@ class SemanticSegmEval(BaseEval):
         plot._widget.data[1]['textfont'] = {"size":text_size}
         return plot
 
-    def save_confusion_matrix(self, save_dir, save_name, fields=['test', 'val'], classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_confusion_matrix(self, save_dir, fields=['test', 'val'], classes=None):
+        self._make_dir_not_exist(save_dir)
         fig = self.show_confusion_matrix(fields=fields, classes=classes)
         img = fig._figure.to_image('png')
-        with open(os.path.join(save_dir, 'confusion_matrix_'+ save_name+'.png'), 'wb') as f:
+        with open(save_dir, 'wb') as f:
             f.write(img)
 
     def get_conf_dict(self):
@@ -1026,21 +1041,24 @@ class AnomalyEval:
             detection_dataset = dataset.to_objdetection_dataset(ignore_box=True)
             segment_dataset = dataset.to_semantic_segm_dataset()
 
-            self.classes_eval = SingleClassificationEval(classes_dataset, show=False)
-            self.detection_eval = ObjDetectionEval(detection_dataset, show=False)
+            self.classes_eval = SingleClassificationEval(classes_dataset, show=False, name=name)
+            self.detection_eval = ObjDetectionEval(detection_dataset, show=False, name=name)
             self.segment_eval = SemanticSegmEval(segment_dataset, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
             self.confidence_low = self.detection_eval.get_confidence()['bad']
             self.confidence_high = self.detection_eval.get_confidence()['bad']
 
-    def to_pkl(self, save_path):
+    def to_pkl(self, save_path, save_jupyter=True):
         import pickle
+        dir_path = os.path.dirname(save_path)
         save_class_dict = self.classes_eval._get_save_dict()
         save_detection_dict = self.detection_eval._get_save_dict()
         save_segment_dict = self.segment_eval._get_save_dict()
         save_dict = {'classes':save_class_dict, 'detection':save_detection_dict, 'segment':save_segment_dict, 
-                    'confidence_low':self.confidence_low, 'confidence_high':self.confidence_high}
+                    'confidence_low':self.confidence_low, 'confidence_high':self.confidence_high, 'class_name':'AnomalyEval'}
         with open(save_path, 'wb') as f:
             pickle.dump(save_dict, f)
+        if save_jupyter:
+            self.detection_eval._save_template_ipynb(os.path.join(dir_path, 'evaluate_template.ipynb'))
 
     @classmethod
     def from_pkl(cls, save_path):
@@ -1055,12 +1073,12 @@ class AnomalyEval:
         save_class.confidence_high = save_dict['confidence_high']
         return save_class
     
-    def to_dist(self, save_dir, save_name):
-        import os
-        self.save_table_result(save_dir, save_name)
-        self.save_pr_curve(save_dir, save_name)
-        self.save_confusion_matrix(save_dir, save_name)
-        self.to_pkl(os.path.join(save_dir, save_name+'.pkl'))
+    def to_dist(self, save_dir):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
+        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'))
+        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
+        self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
 
     def get_confidence(self):
         return self.detection_eval.get_confidence()
@@ -1082,13 +1100,12 @@ class AnomalyEval:
             total_result = total_result[['Accuracy','Hamming_distance', 'IOU', 'AUROC']]
         return pd_data_detection, total_result
 
-    def save_table_result(self, save_dir, save_name, fields=['test', 'val'], confidence=None):
-        import os
+    def save_table_result(self, save_dir, fields=['test', 'val'], confidence=None):
+        dir_path = os.path.dirname(save_dir)
         pd_data_detection, total_result = self.get_tab_result(fields=fields, confidence=confidence)
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
-        pd_data_detection.to_csv(os.path.join(save_dir, 'part_tab_'+save_name+'.csv'))
-        total_result.to_csv(os.path.join(save_dir, 'total_tab_'+save_name+'.csv'))
+        self.detection_eval._make_dir_not_exist(save_dir)
+        pd_data_detection.to_csv(save_dir)
+        total_result.to_csv(os.path.join(dir_path, 'total_tab.csv'))
 
     def show_table_result(self, fields=['test', 'val'], confidence=None):
         '''
@@ -1127,23 +1144,19 @@ class AnomalyEval:
     def show_pr_curve(self, fields=['test', 'val'], classes=None, show_mAP=True):
         return self.detection_eval.show_pr_curve(fields=fields, classes=classes, show_mAP=show_mAP, results=None)
 
-    def save_pr_curve(self, save_dir, save_name, fields=['test', 'val'], classes=None):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_pr_curve(self, save_dir, fields=['test', 'val'], classes=None):
+        self.detection_eval._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, show_mAP=False)
         if fig is not None:
-            fig.save(os.path.join(save_dir, 'pr_curve_'+ save_name+'.png'))
+            fig.save(save_dir)
 
-    def save_confusion_matrix(self, save_dir, save_name):
-        import os
-        if not os.path.exists(save_dir):  # os模块判断并创建
-            os.mkdir(save_dir)
+    def save_confusion_matrix(self, save_dir):
+        self.detection_eval._make_dir_not_exist(save_dir)
         UI = AnomalyConfusionUI(self)
         weight = UI.get_weight()
         fig = UI.get_fig(x=UI.split_selector.value, y=UI.slider.value)
         img = fig.to_image('png')
-        with open(os.path.join(save_dir, 'confusion_matrix_'+ save_name+'.png'), 'wb') as f:
+        with open(save_dir, 'wb') as f:
             f.write(img)
 
     def show_confusion_matrix(self):

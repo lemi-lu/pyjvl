@@ -673,6 +673,8 @@ class BaseDataset:
         now_time = datetime.now()
         if name is None:
             name = 'temp_' + now_time.strftime('%y.%m.%d.%H.%M.%S.%f')
+            if len(name) > 29:
+                name = name[:29]
         dataset = fo.Dataset(name, persistent=persistent, overwrite=overwrite)
 
         samples = []
@@ -785,11 +787,11 @@ class ClassificationDataset(BaseDataset):
         item['img'] = tfm(image=item['img'])['image']
         return item
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
         if self.dataset_info().multi_label:
-            return MultiClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+            return MultiClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
         else:
-            return SingleClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+            return SingleClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
 
 class ObjDetectionDataset(BaseDataset):
@@ -831,8 +833,8 @@ class ObjDetectionDataset(BaseDataset):
         item['info'] = info
         return item
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
-        return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
+        return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
 
 class ObjDetectionOrientedDataset(BaseDataset):
@@ -849,8 +851,8 @@ class ObjDetectionOrientedDataset(BaseDataset):
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
-        return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
+        return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
 
 class InstanceSegmDataset(BaseDataset):
@@ -867,8 +869,8 @@ class InstanceSegmDataset(BaseDataset):
     def _do_albumentations_tfm(self, item, tfm):
         raise NotImplementedError
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
-        return InstanceSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
+        return InstanceSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
 
 class SemanticSegmDataset(BaseDataset):
@@ -910,8 +912,8 @@ class SemanticSegmDataset(BaseDataset):
         dataset.save()
         return dataset
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
-        return SemanticSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
+        return SemanticSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
 
 class AnomalyDataset(SemanticSegmDataset):
@@ -973,8 +975,8 @@ class AnomalyDataset(SemanticSegmDataset):
         infos = self.infos.to_objdetection(ignore_box=ignore_box)
         return ObjDetectionDataset(imgs=imgs, infos=infos)
 
-    def eval(self, show=True, show_chart=False, compute_matedata=False):
-        return AnomalyEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata)
+    def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
+        return AnomalyEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
 
     def random_split(self, train_pct=0.6, train_only_good=True):
         '''

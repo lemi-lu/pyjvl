@@ -6,8 +6,8 @@ Copyright (C) 2022 JABIL
 from pyjvl.core.utilities.color import *
 from .ui import *
 
-__all__ = ['set_fiftyone_url', 'get_session', 'get_session_info', 'delete_all_fiftyone_dataset',
-           'show_fiftyone_dataset', 'get_interactive_tab']
+__all__ = ['set_fiftyone_url', 'get_session', 'get_session_info', 'delete_all_fiftyone_dataset', 'list_all_dataset',
+           'show_fiftyone_dataset', 'get_interactive_tab', 'delete_fiftyone_dataset_by_name', 'load_fiftyone_dataset_by_name']
 
 session = None
 session_info = ''
@@ -34,6 +34,9 @@ def get_session():
 def get_session_info():
     return session_info
 
+def list_all_dataset():
+    import fiftyone as fo
+    return fo.list_datasets()
 
 def delete_all_fiftyone_dataset():
     import fiftyone as fo
@@ -43,6 +46,17 @@ def delete_all_fiftyone_dataset():
         session = get_session()
         session.refresh()
 
+def delete_fiftyone_dataset_by_name(name):
+    import fiftyone as fo
+    fo.delete_dataset(name)
+    if get_session_info!='':
+        session = get_session()
+        session.refresh()
+
+def load_fiftyone_dataset_by_name(name):
+    import fiftyone as fo
+    dataset = fo.load_dataset(name)
+    return dataset
 
 def show_fiftyone_dataset(fiftyone_dataset, in_jupyter=False):
     '''
