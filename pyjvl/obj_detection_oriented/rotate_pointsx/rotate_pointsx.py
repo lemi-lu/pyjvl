@@ -62,7 +62,6 @@ class RotatePointsX(RotateYOLOX):
             'loss_obj_w': loss_obj_w,
             'optimizer': optimizer,
             'lr_scheduler': lr_scheduler,
-            'metrics': metrics,
             'learning_rate': learning_rate,
             })
 

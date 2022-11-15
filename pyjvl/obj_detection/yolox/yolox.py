@@ -61,10 +61,8 @@ class YOLOX(Detection):
             'loss_obj_w': loss_obj_w,
             'optimizer': optimizer,
             'lr_scheduler': lr_scheduler,
-            'metrics': metrics,
             'learning_rate': learning_rate,
             })
-
 
         super().__init__(data_info, backbone, out_indices, out_channel, last_maxpool,
                          pretrained,
