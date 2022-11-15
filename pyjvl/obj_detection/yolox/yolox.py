@@ -14,6 +14,7 @@ from pyjvl.core.data import DatasetInfo
 from pyjvl.obj_detection.core.detection import Detection
 from .backbones import YOLOX_BACKBONES
 from .yolox_head import YOLOXHead
+from ..core.metrics.missing_overkill import MissingOverkill
 from ...core.registry import Registry
 
 
@@ -28,7 +29,7 @@ class YOLOX(Detection):
                  pretrained: Union[bool, str] = True,
                  feature_channels: int = 256,
                  conv_stacks: int = 2,
-                 box_score_thresh: float = 0.3,
+                 box_score_thresh: float = 0.01,
                  box_nms_thresh: float = 0.5,
                  box_detections_per_img: int = 100,
                  use_l1: bool = False,
@@ -146,7 +147,7 @@ class YOLOX(Detection):
         logs = {}
         for name, metric in self.val_metrics.items():
             if isinstance(metric, torchmetrics.metric.Metric):
-                if isinstance(metric, MeanAveragePrecision):
+                if isinstance(metric, MeanAveragePrecision) or isinstance(metric, MissingOverkill):
                     metric.update(outs, targets)
                 else:
                     metric(outs, targets)
@@ -174,7 +175,7 @@ class YOLOX(Detection):
 
     def validation_epoch_end(self, outputs) -> None:
         for name, metric in self.val_metrics.items():
-            if isinstance(metric, MeanAveragePrecision):
+            if isinstance(metric, MeanAveragePrecision) or isinstance(metric, MissingOverkill):
                 logs = metric.compute()
                 self.log_dict(logs, on_epoch=True, prog_bar=True)
                 metric.reset()
