@@ -257,7 +257,8 @@ class UFAD(GeneralModel):
 
     def forward(self, batch_img):
         batch_feature = self.extract_ori_feature(batch_img)
-        return self.forward_with_feature(batch_feature)
+        amap = self.forward_with_feature(batch_feature)
+        return amap
 
     def forward_with_feature(self, batch_feature):
         batch_feature = batch_feature.permute(0,2,3,1)
@@ -282,6 +283,11 @@ class UFAD(GeneralModel):
                 lr=self.hparams.learning_rate)
         self.trainer.fit_loop = _CustomFitLoop()
         return opt_reconstructer, opt_diffpredictor
+
+    def predict_amap(self, x):
+        x = x.to(self.device)
+        amap = self.forward(x).cpu().numpy()
+        return amap
 
     def predict(self, x, image_sizes=None, rle_tfm=None,
             score_thresh=0.05, area_thresh=0,
