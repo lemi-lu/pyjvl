@@ -19,7 +19,7 @@ from .points_to_bbox import TRANSFORM_METHODS
 from ...core.registry import Registry
 
 @torch.no_grad()
-@torch.jit.script
+#@torch.jit.script
 def _dark_trik(obj_preds, cls_preds, fg_masks, cls_targets):
     mark_scores = obj_preds[fg_masks]
     if len(mark_scores) == 0:
