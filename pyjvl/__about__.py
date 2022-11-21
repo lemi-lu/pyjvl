@@ -1,4 +1,4 @@
-__version__ = "0.2.1.dev0"
+__version__ = "0.2.2.dev0"
 __author__ = "Jabil AIML Vision Core Team."
 __author_email__ = "name@jabil.com"
 __license__ = ""

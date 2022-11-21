@@ -331,7 +331,7 @@ class BaseDataset:
             data.infos.clear()
         return data
 
-    def to_sub_datset(self, subset_folder, roi, mask=None, roi_align=None):
+    def to_sub_dataset(self, subset_folder, roi, mask=None, roi_align=None):
         '''
         subset_folder (str): /path/of/sub_dataset_folder/
                 sub_dataset_folder:
@@ -357,7 +357,7 @@ class BaseDataset:
         for img_path, info in zip(tqdm(self.imgs), self.infos):
             img = open_img(img_path)
             for roi_name, roi_rot_box in roi.items():
-                offset = roi_align(img)
+                offset = (0,0,0) if roi_align is None else roi_align(img)
                 all_sub_offset_infos[roi_name][img_path] = offset
                 roi_rot_box = roi.get(roi_name)
                 sub_img_path = subset_folder / roi_name / 'images' / img_path.name
