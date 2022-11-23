@@ -52,7 +52,8 @@ class BaseDataset:
 
         self.color_mode = color_mode
 
-        self.update_infos_image_size()
+        if len(self.infos) > 0 and self.infos[0].image_size == (0,0):
+            self.update_infos_image_size()
 
         self.train_numpy_tfms = list()
         self.val_numpy_tfms = list()
@@ -364,7 +365,10 @@ class BaseDataset:
                 offset = (0,0,0) if roi_align is None else roi_align(img)
                 all_sub_offset_infos[roi_name][img_path] = offset
                 roi_rot_box = roi.get(roi_name)
-                sub_img_path = subset_folder / roi_name / 'images' / f'{img_path.name}.{img_format}'
+                out_img_name = img_path.name
+                if not out_img_name.endswith(img_format):
+                    out_img_name = out_img_name + '.' + img_format
+                sub_img_path = subset_folder / roi_name / 'images' / out_img_name
                 new_img = roi.get_roi_img(img, roi_name, offset=offset, mask=mask)
                 save_img(new_img, sub_img_path, img_quality=img_quality)
                 all_sub_imgs[roi_name][i] = sub_img_path
@@ -966,9 +970,10 @@ class AnomalyDataset(SemanticSegmDataset):
         imgs, infos = SqliteDltpParsing(path).to_dataset()
         if method == 'ANOMALY_DETECTION':
             infos = ClassificationLabelInfoList(infos)
-        for i, img in enumerate(imgs):
-            infos[i].image_size = get_img_shape(img)
+        def _info_to_anomaly(i):
+            infos[i].image_size = get_img_shape(imgs[i])
             infos[i] = infos[i].to_anomaly()
+        thread_pool(_info_to_anomaly, range(len(imgs)))
         return cls(imgs, infos)
 
     def to_classification_dataset(self):
@@ -978,7 +983,7 @@ class AnomalyDataset(SemanticSegmDataset):
 
     def to_semantic_segm_dataset(self):
         return SemanticSegmDataset(imgs=self.imgs, infos=self.infos)
-    
+
     def to_objdetection_dataset(self, ignore_box=True):
         imgs = self.imgs
         infos = self.infos.to_objdetection(ignore_box=ignore_box)
