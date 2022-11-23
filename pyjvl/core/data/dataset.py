@@ -331,7 +331,7 @@ class BaseDataset:
             data.infos.clear()
         return data
 
-    def to_sub_dataset(self, subset_folder, roi, mask=None, roi_align=None):
+    def to_sub_dataset(self, subset_folder, roi, mask=None, roi_align=None, img_format='png', img_quality=95):
         '''
         subset_folder (str): /path/of/sub_dataset_folder/
                 sub_dataset_folder:
@@ -351,21 +351,27 @@ class BaseDataset:
         from pyjvl.core.utilities.perspective import Perspective
 
         subset_folder = Path(subset_folder)
-        all_sub_imgs = {roi_name: [] for roi_name in roi.keys()}
-        all_sub_infos = {roi_name: [] for roi_name in roi.keys()}
+        idxs = list(range(len(self)))
+        all_sub_imgs = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
+        all_sub_infos = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
         all_sub_offset_infos = {roi_name: {} for roi_name in roi.keys()}
-        for img_path, info in zip(tqdm(self.imgs), self.infos):
+
+        def _process_one_img(i):
+            img_path = self.imgs[i]
+            info = self.infos[i]
             img = open_img(img_path)
             for roi_name, roi_rot_box in roi.items():
                 offset = (0,0,0) if roi_align is None else roi_align(img)
                 all_sub_offset_infos[roi_name][img_path] = offset
                 roi_rot_box = roi.get(roi_name)
-                sub_img_path = subset_folder / roi_name / 'images' / img_path.name
+                sub_img_path = subset_folder / roi_name / 'images' / f'{img_path.name}.{img_format}'
                 new_img = roi.get_roi_img(img, roi_name, offset=offset, mask=mask)
-                save_img(new_img, sub_img_path)
-                all_sub_imgs[roi_name].append(sub_img_path)
+                save_img(new_img, sub_img_path, img_quality=img_quality)
+                all_sub_imgs[roi_name][i] = sub_img_path
                 sub_info = info.to_sub_info(roi_rot_box)
-                all_sub_infos[roi_name].append(sub_info)
+                all_sub_infos[roi_name][i] = sub_info
+
+        thread_pool(_process_one_img, idxs)
 
         for roi_name in roi.keys():
             sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
