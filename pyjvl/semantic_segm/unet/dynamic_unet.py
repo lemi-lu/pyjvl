@@ -37,7 +37,7 @@ class DynamicUnet(SegmentationModel):
                  decoder_channels: List[int] = (256, 128, 64, 32, 16),
                  decoder_attention_type: Optional[str] = None,
                  in_channels: int = 3,
-                 learning_rate: float = '1e-4',
+                 learning_rate: float = 1e-4,
                  optimizer: str = "AdamW",
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None,

@@ -941,26 +941,45 @@ class SqliteDltpGenerator:
                 self.conn.commit()
                 # print('batch insert table image filters data successful')
 
-    def batch_inserttable_label_class_custom_data(self, parse_parent_dltp):
+    def batch_inserttable_label_class_custom_data(self, parse_parent_dltp=None, labelclass_id_list=None):
         # for table label class custom data
         # table header format: id, labelclass_id, key, value
-        label_class_custom_data_data = parse_parent_dltp.parse_label_class_custom_data()
-        if len(label_class_custom_data_data['id']) > 0:
-            data_list = []
-            for idx in range(len(label_class_custom_data_data['id'])):
-                label_class_custom_data_id = label_class_custom_data_data['id'][idx]
-                label_class_custom_data_label_id = label_class_custom_data_data['labelclass_id'][idx]
-                label_class_custom_data_key = label_class_custom_data_data['key'][idx]
-                label_class_custom_data_value = label_class_custom_data_data['value'][idx]
-                data_list.append((label_class_custom_data_id, label_class_custom_data_label_id,
-                                  label_class_custom_data_key, label_class_custom_data_value))
-            insert_sql = """
-                insert into label_class_custom_data(id, labelclass_id, key, value)
-                VALUES(?, ?, ?, ?)
-            """
-            self.cursor.executemany(insert_sql, data_list)
-            self.conn.commit()
-            # print('batch insert table label class custom data data successful')
+        if parse_parent_dltp is not None:
+            label_class_custom_data_data = parse_parent_dltp.parse_label_class_custom_data()
+            if len(label_class_custom_data_data['id']) > 0:
+                data_list = []
+                for idx in range(len(label_class_custom_data_data['id'])):
+                    label_class_custom_data_id = label_class_custom_data_data['id'][idx]
+                    label_class_custom_data_label_id = label_class_custom_data_data['labelclass_id'][idx]
+                    label_class_custom_data_key = label_class_custom_data_data['key'][idx]
+                    label_class_custom_data_value = label_class_custom_data_data['value'][idx]
+                    data_list.append((label_class_custom_data_id, label_class_custom_data_label_id,
+                                      label_class_custom_data_key, label_class_custom_data_value))
+                insert_sql = """
+                    insert into label_class_custom_data(id, labelclass_id, key, value)
+                    VALUES(?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table label class custom data data successful')
+        else:
+            # TODO  add the function about anmolay information
+            key = "$dlt:is_anomaly_class"
+            value = 1
+            if len(labelclass_id_list) > 0:
+                data_list = []
+                for idx in range(len(labelclass_id_list)):
+                    id = idx+1
+                    labelclass_id = labelclass_id_list[idx]
+                    data_list.append((id, labelclass_id, key, value))
+
+                insert_sql = """
+                    insert into label_class_custom_data(id, labelclass_id, key, value)
+                    VALUES(?, ?, ?, ?)
+                """
+                self.cursor.executemany(insert_sql, data_list)
+                self.conn.commit()
+                # print('batch insert table label class custom  data successful')
 
     def batch_inserttable_label_custom_data(self, parse_parent_dltp):
         # for table label custom data
@@ -1257,7 +1276,7 @@ class SqliteDltpGenerator:
         # get classification essential information
         cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, anomaly=anomaly)
-        images_pid, images_url, images_extra_data, image_labels_labelclas_id, image_splits_mapping_type, \
+        images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
             final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
             creation_time, modification_time, name = cls_res
 
@@ -1267,7 +1286,7 @@ class SqliteDltpGenerator:
         # for table images
         gen.batch_inserttable_images(images_pid, images_url, images_extra_data)
         # for table image_labels
-        gen.batch_inserttable_image_labelss(images_pid, image_labels_labelclas_id)
+        gen.batch_inserttable_image_labelss(images_pid, image_labels_labelclass_id)
         # for table labelclasses
         gen.batch_inserttable_labelclasses(final_labelclasses_id, final_labelclasses_name, final_labelclasses_color)
         # for table image splits mapping
@@ -1292,6 +1311,15 @@ class SqliteDltpGenerator:
                                           name)
             # for table image filters
             gen.batch_inserttable_image_filters(parse_parent_dltp, final_labelclasses_name)
+
+            if anomaly:
+                labelclass_id_list = []
+                for idx, name in enumerate(final_labelclasses_name):
+                    if name.lower() != 'good':
+                        labelclass_id_list.append(final_labelclasses_id[idx])
+                # for table label class custom data
+                gen.batch_inserttable_label_class_custom_data(parse_parent_dltp, labelclass_id_list)
+
 
         gen.close_database()
 
