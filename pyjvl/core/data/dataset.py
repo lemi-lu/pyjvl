@@ -465,7 +465,10 @@ class BaseDataset:
 
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
-        if NAME_MATCH[method] == cls.__name__:
+        if cls.__name__ == 'ClassificationDataset':
+            imgs, infos = SqliteDltpParsing(path).to_dataset()
+            new_dataset = cls(imgs, infos)
+        elif NAME_MATCH[method] == cls.__name__:
             imgs, infos = SqliteDltpParsing(path).to_dataset()
             new_dataset = cls(imgs, infos)
         else:
@@ -488,7 +491,7 @@ class BaseDataset:
                 data = data + _data
         return data
 
-    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1):
+    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1, anomaly=False):
         """
         this function aim at generate the special sqlite dltp database, and export the imgs and infos
 
@@ -517,7 +520,7 @@ class BaseDataset:
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
         infos = self.infos.get_ground_truth_infos()
-        SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode)
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode, anomaly=anomaly)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
                        train_batch_tfm=None, val_batch_tfm=None, num_background=None, **kwargs):

@@ -1029,7 +1029,7 @@ class SqliteDltpGenerator:
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
             self.cursor.execute(insert_sql,
-                                (project_id, str(name), str(project_description), method, str(project_file_path),
+                                (project_id, str(project_name), str(project_description), method, str(project_file_path),
                                  str(image_base_path), str(project_export_path), creation_time, modification_time,
                                  str(project_program_version), project_extra_data))
             self.conn.commit()
@@ -1159,7 +1159,7 @@ class SqliteDltpGenerator:
         # print('batch insert table labels data successful')
 
     @staticmethod
-    def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode):
+    def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, anomaly):
         from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp is not None:
@@ -1203,7 +1203,10 @@ class SqliteDltpGenerator:
                 image_base_path = common_path
             else:
                 raise ValueError('Please enter the specified value, Optional:[1,2,3] ')
-            method = judge_method_type(infos[0].keys())
+            if anomaly:
+                method = 'ANOMALY_DETECTION'
+            else:
+                method = judge_method_type(infos[0].keys())
 
             all_labelclasses_name = []
             parent_labelclasses_id = []
@@ -1249,11 +1252,11 @@ class SqliteDltpGenerator:
             final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
             creation_time, modification_time, name
 
-    def save_cls_res(self, save_dltp_path, parse_parent_dltp=None, image_base_path_mode=1):
+    def save_cls_res(self, save_dltp_path, parse_parent_dltp=None, image_base_path_mode=1, anomaly=False):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get classification essential information
         cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
-                                            image_base_path_mode)
+                                            image_base_path_mode, anomaly=anomaly)
         images_pid, images_url, images_extra_data, image_labels_labelclas_id, image_splits_mapping_type, \
             final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
             creation_time, modification_time, name = cls_res
@@ -1613,7 +1616,7 @@ class SqliteDltpGenerator:
 
         gen.close_database()
 
-    def save(self, save_dltp_path, image_base_path_mode=1):
+    def save(self, save_dltp_path, image_base_path_mode=1, anomaly=False):
         import shutil
         import os.path as osp
 
@@ -1637,4 +1640,4 @@ class SqliteDltpGenerator:
         elif 'polygons' in label_type:
             self.save_seg_res(save_dltp_path, parse_parent_dltp, image_base_path_mode, polygon=True)
         else:
-            self.save_cls_res(save_dltp_path, parse_parent_dltp, image_base_path_mode)
+            self.save_cls_res(save_dltp_path, parse_parent_dltp, image_base_path_mode, anomaly=anomaly)
