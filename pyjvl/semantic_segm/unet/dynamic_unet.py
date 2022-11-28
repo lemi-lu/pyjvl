@@ -83,7 +83,6 @@ class DynamicUnet(SegmentationModel):
             'optimizer': optimizer,
             'lr_scheduler': lr_scheduler,
             'metrics': metrics,
-            'learning_rate': learning_rate,
             })
 
         super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
@@ -128,9 +127,11 @@ class DynamicUnet(SegmentationModel):
 
         for i, target in enumerate(targets):
             tmp_mask = target.to_mask(self.labelset, (img_h, img_w))
-            for label in target['labels']:
-                idx = self.labelset.index(label)
-                masks[i, idx] = torch.from_numpy(tmp_mask.astype(np.float32))
+            tmp_mask = torch.from_numpy(tmp_mask.astype(np.float32))
+            for idx in range(len(self.labelset)):
+                tmp = torch.zeros_like(tmp_mask)
+                tmp[tmp_mask == idx] = 1
+                masks[i, idx] = tmp
         return masks
 
     def training_step(self, batch, batch_nb):
