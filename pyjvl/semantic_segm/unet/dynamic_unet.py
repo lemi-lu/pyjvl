@@ -82,7 +82,8 @@ class DynamicUnet(SegmentationModel):
             'learning_rate': learning_rate,
             'optimizer': optimizer,
             'lr_scheduler': lr_scheduler,
-            'metrics': metrics
+            'metrics': metrics,
+            'learning_rate': learning_rate,
             })
 
         super().__init__(learning_rate, optimizer, lr_scheduler, metrics)
@@ -91,11 +92,6 @@ class DynamicUnet(SegmentationModel):
         self.multi_label = data_info.multi_label
         self.num_classes = len(self.labelset)
         self.data_info = data_info
-
-        self.hparams.update({'classes': self.num_classes,
-                             'img_channels': in_channels,
-                             'learning_rate': learning_rate,
-                             })
 
         self.encoder = self.get_backbone_from_registry(encoder_name)(in_channels=in_channels,
                                                                      depth=encoder_depth,
@@ -240,7 +236,7 @@ class DynamicUnet(SegmentationModel):
 
     @classmethod
     def post_process(cls, output, input_sizes, img_sizes, classes, area_threshold, width_threshold, height_threshold,
-                     rle_tfm=None):
+                     rle_tfm=None, with_logits=True):
         """
         Args:
             output: output from model
@@ -251,6 +247,7 @@ class DynamicUnet(SegmentationModel):
             width_threshold: Float, filter mask region by setting width threshold.
             height_threshold: Float, filter mask region by setting height threshold.
             rle_tfm: Callable, a function to convert model's masks output, example: `fn(mask, input_size, image_size)
+            with_logits (bool): indicate the output is logits.
 
         Return:
             outputs: [{
@@ -262,7 +259,10 @@ class DynamicUnet(SegmentationModel):
         all_regions = []
         all_scores = []
         all_labels = []
-        prob_outputs = F.softmax(output, dim=1).float()
+        if with_logits:
+            prob_outputs = F.softmax(output, dim=1).float()
+        else:
+            prob_outputs = output.float()
         # The result of each image prediction is converted to mask image
         for pred_i, input_size, img_size in zip(prob_outputs, input_sizes, img_sizes):
             # get label connected regions of an integer array.
