@@ -170,13 +170,16 @@ def rle_to_mask(rle, img_shape=None):
     out:
         mask (np.ndarray): H x W
     '''
-    rle = np.array(rle, dtype=np.uint64).reshape(-1, 3)
+    rle = np.array(rle, dtype=np.int64).reshape(-1, 3)
+    rle = rle.clip(min=0)
     if img_shape is None:
         width = int(max(rle[:, 1])) + 1
         height = int(max(rle[:, 2])) + 1
     else:
         width = img_shape[1]
         height = img_shape[0]
+    rle[:, :2] = rle[:, :2].clip(max=width-1)
+    rle[:, 2] = rle[:, 2].clip(max=height-1)
     mask = np.zeros((height, width), dtype=np.uint8)
     rle = rle.tolist()
     for xs, xe, y in rle:

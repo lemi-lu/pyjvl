@@ -1,5 +1,6 @@
 from typing import Any, Optional, List, Dict
 
+import sklearn.metrics
 import torch
 from torch import Tensor
 from torchmetrics.metric import Metric
@@ -45,15 +46,19 @@ class MissingOverkill(Metric):
         # self.add_state("num_true_ng", default=torch.zeros(1), dist_reduce_fx=None)
         # self.add_state("num_ng_pred_ok", default=torch.zeros(1), dist_reduce_fx=None)
         # self.add_state("total_num", default=torch.zeros(1), dist_reduce_fx=None)
+        self.ng_scores = []
+        self.ok_scores = []
 
     def update(self, preds: List[Dict[str, Tensor]], targets: List[Dict[str, Tensor]]) -> None:
         for idx, (pred, target) in enumerate(zip(preds, targets)):
-            max_score = 0 if len(pred["scores"]) == 0 else max(pred["scores"])
+            max_score = 0. if len(pred["scores"]) == 0 else max(pred["scores"])
             if len(target["labels"]) == 0:
+                self.ok_scores.append(float(max_score))
                 self.num_true_ok += 1
                 if max_score >= self.score_threshold:
                     self.num_ok_pred_ng += 1
             else:
+                self.ng_scores.append(float(max_score))
                 self.num_true_ng += 1
                 if max_score < self.score_threshold:
                     self.num_ng_pred_ok += 1
@@ -64,15 +69,21 @@ class MissingOverkill(Metric):
         not_overkill_rate = 1 - self.num_ok_pred_ng / self.num_true_ok
         metrics = {f"missing_count_{self.score_threshold}": self.num_ng_pred_ok,
                    f"overkill_count_{self.score_threshold}": self.num_ok_pred_ng,
-                   f"num_true_ok": self.num_true_ok,
-                   f"num_true_ng": self.num_true_ng,
-                   f"total_num": self.total_num,
                    }
 
         for beta in self.beta:
             beta_square = beta ** 2
             metrics[f"f{beta}"] = ((1 + beta_square) * (not_missing_rate * not_overkill_rate)
                                    / (beta_square * not_missing_rate + not_overkill_rate))
+
+        if len(self.ok_scores) == 0 or len(self.ng_scores) == 0:
+            metrics["auc"] = 0.0
+        else:
+            true_mask = [1] * len(self.ng_scores) + [0] * len(self.ok_scores)
+            pred_scores = self.ng_scores + self.ok_scores
+            auc = sklearn.metrics.roc_auc_score(true_mask, pred_scores)
+            metrics["auc"] = auc
+
         return metrics
 
     def reset(self) -> None:
@@ -81,4 +92,6 @@ class MissingOverkill(Metric):
         self.num_true_ng = torch.zeros(1)
         self.num_ng_pred_ok = torch.zeros(1)
         self.total_num = torch.zeros(1)
+        self.ng_scores = []
+        self.ok_scores = []
 

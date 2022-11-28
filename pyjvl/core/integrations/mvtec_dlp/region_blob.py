@@ -74,7 +74,7 @@ def obj_from_region_blob(blob):
             instance_type, blob = _read_str(blob) # 'MASK', 'POLY'
             if instance_type == b'MASK':
                 num, blob = _read_nums(blob, np.uint64)
-                rle_arr, blob = _read_nums(blob, np.uint64, num * 3)
+                rle_arr, blob = _read_nums(blob, np.int64, num * 3)
                 rle_arr = rle_arr.reshape(-1, 3)
                 mask = rle_to_mask(rle_arr)
                 xy_arr = mask_to_polygon(mask)
@@ -87,7 +87,7 @@ def obj_from_region_blob(blob):
         # semantic segmentation
         elif seg_type == b'MASK':
             num, blob = _read_nums(blob, np.uint64)
-            rle_arr, blob = _read_nums(blob, np.uint64, num * 3)
+            rle_arr, blob = _read_nums(blob, np.int64, num * 3)
             rle_arr = rle_arr.reshape(-1, 3)
             return {'mask': rle_arr}
         elif seg_type == b'POLY':
