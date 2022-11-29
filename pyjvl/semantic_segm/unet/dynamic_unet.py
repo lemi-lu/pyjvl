@@ -114,9 +114,9 @@ class DynamicUnet(SegmentationModel):
         self.initialize()
         self.criterion = nn.CrossEntropyLoss()
         model_parameters = filter(lambda p: p.requires_grad, self.parameters())
-        optimizer = optim.AdamW(model_parameters, lr=learning_rate, weight_decay=1e-3)
+        _optimizer = optim.AdamW(model_parameters, lr=learning_rate, weight_decay=1e-3)
         # goal: maximize Dice score
-        self.scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'max', patience=2)
+        self.scheduler = optim.lr_scheduler.ReduceLROnPlateau(_optimizer, 'max', patience=2)
 
     def to_target_format(self, images, targets):
         device = images.device

@@ -196,6 +196,6 @@ def _gen_multi_filter_blob(var_name_list):
 
 def gen_filter_blob(filter_name_list):
     if len(filter_name_list) == 1:
-        return _gen_single_filter_blob(var_name=filter_name_list[0])
+        return _gen_single_filter_blob(filter_name_list[0])
     else:
-        return _gen_multi_filter_blob(var_name_list=filter_name_list)
+        return _gen_multi_filter_blob(filter_name_list)
