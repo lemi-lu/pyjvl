@@ -194,7 +194,7 @@ class Classifier(GeneralModel):
         )
 
     @classmethod
-    def post_process(cls, outputs, multi_label: bool):
+    def post_process(cls, outputs, labelset, multi_label: bool, topk=1):
         if isinstance(outputs, np.ndarray):
             outputs = torch.from_numpy(outputs)
 
@@ -202,7 +202,13 @@ class Classifier(GeneralModel):
             y_hat = torch.sigmoid(outputs)
         else:
             y_hat = torch.softmax(outputs, dim=-1)
-        return y_hat
+        topk_scores, topk_indices = torch.topk(y_hat, topk, dim=-1)
+        outputs = []
+        for bi in range(len(y_hat)):
+            pred = {"labels": [labelset[int(idx)] for idx in topk_indices[bi]],
+                    "scores": [float(sc) for sc in topk_scores[bi]]}
+            outputs.append(pred)
+        return outputs
 
     def forward(self, x: Any) -> Any:
         if x.dim() == 3:
@@ -210,21 +216,17 @@ class Classifier(GeneralModel):
         x = self.backbone(x)
         return self.head(x)
 
-    def predict(self, x: Tensor, *args, **kwargs):
+    def predict(self, x: Tensor, topk=1, *args, **kwargs):
         x = x.to(self.device)
         outputs = self(x)
-        return self.__class__.post_process(outputs, self.multi_label)
+        return self.__class__.post_process(outputs, self.labelset, self.multi_label, topk)
 
     def _predict_dataloader(self, dataloader: DataLoader, topk, **kwargs) -> List[Dict]:
         outputs = []
         for images, infos in tqdm(dataloader):
             images = images.to(self.device)
-            outs = self.predict(images, **kwargs)
-            topk_scores, topk_indices = torch.topk(outs, topk, dim=-1)
-            for bi in range(len(outs)):
-                pred = {"labels": [self.labelset[int(idx)] for idx in topk_indices[bi]],
-                        "scores": [float(sc) for sc in topk_scores[bi]]}
-                outputs.append(pred)
+            outs = self.predict(images, topk, **kwargs)
+            outputs = outputs + outs
         return outputs
 
     def predict_dataset(self, dataset: ClassificationDataset,
