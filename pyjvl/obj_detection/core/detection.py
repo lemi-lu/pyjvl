@@ -126,6 +126,11 @@ class Detection(GeneralModel):
             for box, label, score in zip(boxes, labels, scores):
                 if box_tfm:
                     box = box_tfm(box, in_size, img_size)
+                else:
+                    h_scale = img_size[0] / in_size[0]
+                    w_scale = img_size[1] / in_size[1]
+                    box = [box[0] * w_scale, box[1] * h_scale,
+                           box[2] * w_scale, box[3] * h_scale]
                 box = [i.item() for i in box]
                 l, t, r, b = box
                 yp_bboxes.append([l, t, r, b])
