@@ -129,8 +129,8 @@ def get_iou_index(dataview, report_dataframe):
         union_dict[label] = []
 
     for sample in tqdm(dataview, leave=False, desc='calc IOU:', delay=1):
-        mask = sample.ground_truth.mask
-        mask_target = sample.predictions.mask
+        mask_target = sample.ground_truth.mask
+        mask = sample.predictions.mask
         for index in range(1, len(labelset) + 1):
             item = labelset[index-1]
             mask_temp = np.zeros_like(mask)

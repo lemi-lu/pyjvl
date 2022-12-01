@@ -31,9 +31,9 @@ def scale_to_real(box, img_shape):
             return [box[0] * real_w, box[1] * real_h, box[2] * real_w, box[3] * real_h, box[4]]
     elif type(box[0]).__module__ == 'numpy' and type(box[0]) is not np.ndarray:
         if len(box) == 4:
-            return (np.array([real_w, real_h, real_w, real_h]) * box).to_list()
+            return (np.array([real_w, real_h, real_w, real_h]) * box).tolist()
         else:
-            return (np.array([real_w, real_h, real_w, real_h, 1]) * box).to_list()
+            return (np.array([real_w, real_h, real_w, real_h, 1]) * box).tolist()
     elif type(box[0]).__module__ == 'torch' and box[0].dim()==0:
         if len(box) == 4:
             return (torch.Tensor([real_w, real_h, real_w, real_h]) * box).tolist()
