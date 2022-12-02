@@ -281,7 +281,7 @@ class RotateDetection(GeneralModel):
         return ypred
 
     def _get_batch(self, batch):
-        if len(batch) >= 2 and isinstance(batch, list):
+        if len(batch) == 1:
             images, targets = [], []
             for batch_i in batch:
                 bx, by = batch_i
