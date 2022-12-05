@@ -715,5 +715,6 @@ class CaliperUI(InteractiveUI):
             self._update_edge({'name':'set'})
             self._update_fit({'name':'set'})
             c_result = self._c.run(img)
+            self._result = c_result
             result = self._get_result(c_result)
             return result
