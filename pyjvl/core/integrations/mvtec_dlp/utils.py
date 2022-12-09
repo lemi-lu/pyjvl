@@ -2,13 +2,12 @@
 Copyright (C) 2022 JABIL
 
 """
-from pathlib import Path
-import sqlite3
 import os
 import time
+import sqlite3
+from pathlib import Path
 
 from .region_blob import gen_filter_blob
-
 
 IMAGE2SPLITS_MAPPING_DICT = {0: 'train', 1: 'val', 2: 'test'}
 SPLITS2IMAGE_MAPPING_DICT = {'train': 0, 'val': 1, 'test': 2}
@@ -51,7 +50,7 @@ class SqliteDltpParsing:
         tables_name_list = self.cursor.execute(sql).fetchall()
         print('========= all tables name as following: =============')
         for index, table_name in enumerate(tables_name_list):
-            print(index+1, table_name[0])
+            print(index + 1, table_name[0])
         print('=====================================================')
 
     def parse_table_func(self, table_name):
@@ -98,7 +97,7 @@ class SqliteDltpParsing:
             storage_info['image_id'].append(values[1])  # INTEGER
             storage_info['labelclass_id'].append(values[2])  # INTEGER
             storage_info['regiontype'].append(values[3])  # INTEGER
-            storage_info['region'].append(values[4])    # BLOB   decode('utf-8', 'ignore'))
+            storage_info['region'].append(values[4])  # BLOB   decode('utf-8', 'ignore'))
             storage_info['ordinal_index'].append(values[5])  # INTEGER
 
         return storage_info
@@ -295,9 +294,12 @@ class SqliteDltpParsing:
             else:
                 image_base_path = Path(image_base_path)
 
-        imgs = [(self.database_filename.parent / os.path.join(image_base_path, img_path.replace('\\', '/'))).resolve()
-                if not img_path.startswith('file:') else Path(img_path.replace('\\', '/')).relative_to('file:')
-                for img_path in db_data['images']['url']]
+        imgs = []
+        for img_path in db_data['images']['url']:
+            img_path = img_path.replace('\\', '/')
+            if img_path.startswith('file:'):
+                img_path = img_path.split('file:')[-1]
+            imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
         imgs = [Path(str(img_path)) for img_path in imgs]
 
         labelclasses_name = db_data['labelclasses']['name']
@@ -308,6 +310,7 @@ class SqliteDltpParsing:
             labelclasses_id2name[lcid] = labelclasses_name[idx]
 
         return imgs, labelclasses_id2name
+
     def parse_cls_obj(self, db_data):
         from pyjvl.core.data.label_info import ClassificationLabelInfo
 
@@ -315,26 +318,25 @@ class SqliteDltpParsing:
         images_labels_labelclass_id = db_data['image_labels']['labelclass_id']
         images_labels_image_id = db_data['image_labels']['image_id']
         imgs_id_list = db_data['images']['id']
-        all_labels = []
-        for img_id in imgs_id_list:
-            if img_id in images_labels_image_id:
-                label_id = images_labels_image_id.index(img_id)
-                label_name = labelclasses_id2name[images_labels_labelclass_id[label_id]]
-                all_labels.append(label_name)
-            else:
-                all_labels.append('no_label')
+
+        images_labels_map_dict = {images_labels_image_id[i]: images_labels_labelclass_id[i] for i in
+                                  range(len(images_labels_image_id))}
+        all_labels = [labelclasses_id2name[images_labels_map_dict[i]] if i in images_labels_map_dict else 'no_label' for
+                      i in imgs_id_list]
+
         image_splits_mapping_type = db_data['image_splits_mapping']['type']
         image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
-        infos = []
-        for idx in range(len(imgs_id_list)):
-            single_img_info = {}
-            single_img_info['labels'] = [all_labels[idx]]
-            if len(image_splits_mapping_type) > 0 and imgs_id_list[idx] in image_splits_mapping_iid:
-                single_img_info = ClassificationLabelInfo(single_img_info)
-                iid_index = image_splits_mapping_iid.index(imgs_id_list[idx])
-                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            infos.append(single_img_info)
+        image_splits_mapping_map_dict = {
+            image_splits_mapping_iid[i]: IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[i]] for i in
+            range(len(image_splits_mapping_type))}
+
+        infos = [ClassificationLabelInfo({'labels': [all_labels[idx]]}) for idx in range(len(imgs_id_list))]
+        if len(image_splits_mapping_type) > 0:
+            img_id_to_idx = {img_id: idx for idx, img_id in enumerate(imgs_id_list)}
+            for img_id in image_splits_mapping_iid:
+                infos[img_id_to_idx[img_id]].split_type = image_splits_mapping_map_dict[img_id]
+
         return imgs, infos
 
     def parse_det_obj(self, db_data, rotate=False):
@@ -385,23 +387,18 @@ class SqliteDltpParsing:
                 else:
                     tmp_imgs_infos[img_id]['polygons'].append('')
 
-        infos = []
-        for key, value in tmp_imgs_infos.items():
-            single_img_info = {}
-            single_img_info['labels'] = tmp_imgs_infos[key]['labels']
-            if not rotate:
-                single_img_info['boxes'] = tmp_imgs_infos[key]['boxes']
-                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
-                    single_img_info = ObjDetectionLabelInfo(single_img_info)
-                    iid_index = image_splits_mapping_iid.index(key)
-                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            else:
-                single_img_info['rot_boxes'] = tmp_imgs_infos[key]['rot_boxes']
-                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
-                    single_img_info = ObjDetectionOrientedLabelInfo(single_img_info)
-                    iid_index = image_splits_mapping_iid.index(key)
-                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            infos.append(single_img_info)
+        image_splits_mapping_map_dict = {
+            image_splits_mapping_iid[i]: IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[i]] for i in
+            range(len(image_splits_mapping_type))}
+
+        infos = [ObjDetectionLabelInfo({'labels': tmp_imgs_infos[key]['labels'], 'boxes': tmp_imgs_infos[key][
+            'boxes']}) if not rotate else ObjDetectionOrientedLabelInfo(
+            {'labels': tmp_imgs_infos[key]['labels'], 'boxes': tmp_imgs_infos[key]['boxes']}) for key, value in
+                 tmp_imgs_infos.items()]
+        if len(image_splits_mapping_type) > 0:
+            img_id_to_idx = {img_id: idx for idx, img_id in enumerate(imgs_id_list)}
+            for img_id in image_splits_mapping_iid:
+                infos[img_id_to_idx[img_id]].split_type = image_splits_mapping_map_dict[img_id]
 
         return imgs, infos
 
@@ -447,27 +444,22 @@ class SqliteDltpParsing:
                 else:
                     tmp_imgs_infos[img_id]['polygons'].append([])
 
-        infos = []
-        for key, value in tmp_imgs_infos.items():
-            single_img_info = {}
-            single_img_info['labels'] = tmp_imgs_infos[key]['labels']
-            if not polygon:
-                single_img_info['regions'] = tmp_imgs_infos[key]['regions']
-                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
-                    single_img_info = SemanticSegmLabelInfo(single_img_info)
-                    iid_index = image_splits_mapping_iid.index(key)
-                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            else:
-                single_img_info['polygons'] = tmp_imgs_infos[key]['polygons']
-                if len(image_splits_mapping_type) > 0 and key in image_splits_mapping_iid:
-                    single_img_info = InstanceSegmLabelInfo(single_img_info)
-                    iid_index = image_splits_mapping_iid.index(key)
-                    single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            infos.append(single_img_info)
+        image_splits_mapping_map_dict = {
+            image_splits_mapping_iid[i]: IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[i]] for i in
+            range(len(image_splits_mapping_type))}
+
+        infos = [SemanticSegmLabelInfo({'labels': tmp_imgs_infos[key]['labels'], 'regions': tmp_imgs_infos[key][
+            'regions']}) if not polygon else InstanceSegmLabelInfo(
+            {'labels': tmp_imgs_infos[key]['labels'], 'polygons': tmp_imgs_infos[key]['polygons']}) for key, value in
+                 tmp_imgs_infos.items()]
+        if len(image_splits_mapping_type) > 0:
+            img_id_to_idx = {img_id: idx for idx, img_id in enumerate(imgs_id_list)}
+            for img_id in image_splits_mapping_iid:
+                infos[img_id_to_idx[img_id]].split_type = image_splits_mapping_map_dict[img_id]
 
         return imgs, infos
 
-    def parse_anomaly_obj(self, db_data):
+    def parse_anomaly_det(self, db_data):
         from pyjvl.core.data.label_info import AnomalyLabelInfoList, ClassificationLabelInfo
 
         imgs, labelclasses_id2name = self.parse_base_obj(db_data)
@@ -475,34 +467,32 @@ class SqliteDltpParsing:
         images_labels_image_id = db_data['image_labels']['image_id']
         labels_region = db_data['labels']['region']
         imgs_id_list = db_data['images']['id']
-        all_labels = []
-        for img_id in imgs_id_list:
-            if img_id in images_labels_image_id:
-                label_id = images_labels_image_id.index(img_id)
-                label_name = labelclasses_id2name[images_labels_labelclass_id[label_id]]
-                all_labels.append(label_name)
-            else:
-                all_labels.append('no_label')
+
+        images_labels_map_dict = {images_labels_image_id[i]: images_labels_labelclass_id[i] for i in
+                                  range(len(images_labels_image_id))}
+        all_labels = [labelclasses_id2name[images_labels_map_dict[i]] if i in images_labels_map_dict else 'no_label' for
+                      i in imgs_id_list]
+
         image_splits_mapping_type = db_data['image_splits_mapping']['type']
         image_splits_mapping_iid = db_data['image_splits_mapping']['image_id']
 
-        infos = []
-        for idx in range(len(imgs_id_list)):
-            single_img_info = {}
-            single_img_info['labels'] = [all_labels[idx]]
-            if len(image_splits_mapping_type) > 0 and imgs_id_list[idx] in image_splits_mapping_iid:
-                if len(labels_region) == 0:
-                    single_img_info = ClassificationLabelInfo(single_img_info)
-                else:
-                    single_img_info = AnomalyLabelInfoList(single_img_info)
-                iid_index = image_splits_mapping_iid.index(imgs_id_list[idx])
-                single_img_info.split_type = IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[iid_index]]
-            infos.append(single_img_info)
+        image_splits_mapping_map_dict = {
+            image_splits_mapping_iid[i]: IMAGE2SPLITS_MAPPING_DICT[image_splits_mapping_type[i]] for i in
+            range(len(image_splits_mapping_type))}
+
+        infos = [
+            ClassificationLabelInfo({'labels': [all_labels[idx]]}) if len(labels_region) == 0 else AnomalyLabelInfoList(
+                {'labels': [all_labels[idx]]}) for idx in range(len(imgs_id_list))]
+        if len(image_splits_mapping_type) > 0:
+            img_id_to_idx = {img_id: idx for idx, img_id in enumerate(imgs_id_list)}
+            for img_id in image_splits_mapping_iid:
+                infos[img_id_to_idx[img_id]].split_type = image_splits_mapping_map_dict[img_id]
         return imgs, infos
 
-    def to_dataset(self):
+    def to_dataset(self, db_data=None):
         #  做判断，如果是检测，分割，分类，分别执行对应的文件
-        db_data = self.obj_from_dltp()
+        if not db_data:
+            db_data = self.obj_from_dltp()
         method = db_data['project']['method'][0]
 
         if 'CLASSIFICATION' == method:
@@ -521,7 +511,7 @@ class SqliteDltpParsing:
             return self.parse_seg_obj(db_data, polygon=True)
 
         if 'ANOMALY_DETECTION' == method:
-            return self.parse_anomaly_obj(db_data)
+            return self.parse_anomaly_det(db_data)
 
 
 class SqliteDltpGenerator:
@@ -926,7 +916,7 @@ class SqliteDltpGenerator:
                 image_filters_name_list = ['Miss', 'Over', 'Error']
                 data_list = []
                 for idx in range(len(image_filters_name_list)):
-                    image_filters_id = idx+1
+                    image_filters_id = idx + 1
                     image_filters_project_id = 1
                     image_filters_name = image_filters_name_list[idx]
                     image_filters_expression = expression_list[idx]
@@ -963,13 +953,12 @@ class SqliteDltpGenerator:
                 self.conn.commit()
                 # print('batch insert table label class custom data data successful')
         else:
-            # TODO  add the function about anmolay information
             key = "$dlt:is_anomaly_class"
             value = 1
             if len(labelclass_id_list) > 0:
                 data_list = []
                 for idx in range(len(labelclass_id_list)):
-                    id = idx+1
+                    id = idx + 1
                     labelclass_id = labelclass_id_list[idx]
                     data_list.append((id, labelclass_id, key, value))
 
@@ -1048,9 +1037,11 @@ class SqliteDltpGenerator:
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
             self.cursor.execute(insert_sql,
-                                (project_id, str(project_name), str(project_description), method, str(project_file_path),
-                                 str(image_base_path), str(project_export_path), creation_time, modification_time,
-                                 str(project_program_version), project_extra_data))
+                                (
+                                    project_id, str(project_name), str(project_description), method,
+                                    str(project_file_path),
+                                    str(image_base_path), str(project_export_path), creation_time, modification_time,
+                                    str(project_program_version), project_extra_data))
             self.conn.commit()
             # print('insert table project data successful')
 
@@ -1128,8 +1119,8 @@ class SqliteDltpGenerator:
                 image_splits_name = "Split" + "_" + timeinfo[0] + "_" + timeinfo[1]
                 image_splits_comment = 'split data'
                 image_splits_seed_rand = -1
-                image_splits_train_percentage = image_splits_mapping_type.count(0)/len(image_splits_mapping_type)
-                image_splits_validation_percentage = image_splits_mapping_type.count(1)/len(image_splits_mapping_type)
+                image_splits_train_percentage = image_splits_mapping_type.count(0) / len(image_splits_mapping_type)
+                image_splits_validation_percentage = image_splits_mapping_type.count(1) / len(image_splits_mapping_type)
                 image_splits_is_generated = 1
                 insert_sql = """
                     insert into image_splits(id, project_id, name, comment, seed_rand, train_percentage, validation_percentage, is_generated)
@@ -1241,7 +1232,7 @@ class SqliteDltpGenerator:
 
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name
-            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_id = [idx + 1 for idx, value in enumerate(final_labelclasses_name)]
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
@@ -1268,8 +1259,8 @@ class SqliteDltpGenerator:
         name = "Classification_" + str(os.path.basename(image_base_path))
 
         return images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
-            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
-            creation_time, modification_time, name
+               final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
+               creation_time, modification_time, name
 
     def save_cls_res(self, save_dltp_path, parse_parent_dltp=None, image_base_path_mode=1, anomaly=False):
         gen = SqliteDltpGenerator(save_dltp_path)
@@ -1277,8 +1268,8 @@ class SqliteDltpGenerator:
         cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, anomaly=anomaly)
         images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
-            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
-            creation_time, modification_time, name = cls_res
+        final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
+        creation_time, modification_time, name = cls_res
 
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
@@ -1319,7 +1310,6 @@ class SqliteDltpGenerator:
                         labelclass_id_list.append(final_labelclasses_id[idx])
                 # for table label class custom data
                 gen.batch_inserttable_label_class_custom_data(parse_parent_dltp, labelclass_id_list)
-
 
         gen.close_database()
 
@@ -1386,7 +1376,7 @@ class SqliteDltpGenerator:
 
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name
-            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_id = [idx + 1 for idx, value in enumerate(final_labelclasses_name)]
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
@@ -1437,8 +1427,8 @@ class SqliteDltpGenerator:
                 name = "DetectionOriented_" + name_desc
 
         return images_pid, images_url, images_extra_data, labels_img_id, labels_labelclass_id, labels_region, \
-            image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time, name
+               image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
+               image_base_path, method, creation_time, modification_time, name
 
     def save_det_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, rotate=True):
         gen = SqliteDltpGenerator(save_dltp_path)
@@ -1446,8 +1436,8 @@ class SqliteDltpGenerator:
         det_res = gen.parse_det_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, rotate=rotate)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
-            image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time, name = det_res
+        image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
+        image_base_path, method, creation_time, modification_time, name = det_res
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
         gen.batch_get_cleaned_dltp_tables()
@@ -1548,7 +1538,7 @@ class SqliteDltpGenerator:
 
         if len(all_labelclasses_name) > len(parent_labelclasses_name):
             final_labelclasses_name = all_labelclasses_name
-            final_labelclasses_id = [idx+1 for idx, value in enumerate(final_labelclasses_name)]
+            final_labelclasses_id = [idx + 1 for idx, value in enumerate(final_labelclasses_name)]
             final_labelclasses_color = parent_labelclasses_color
             # Add the rest of the color
             need_num = len(all_labelclasses_name) - len(parent_labelclasses_name)
@@ -1599,8 +1589,8 @@ class SqliteDltpGenerator:
                 name = "Instance_Segmentation_" + name_desc
 
         return images_pid, images_url, images_extra_data, labels_img_id, labels_labelclass_id, labels_region, \
-            image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time, name
+               image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
+               image_base_path, method, creation_time, modification_time, name
 
     def save_seg_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
         gen = SqliteDltpGenerator(save_dltp_path)
@@ -1608,8 +1598,8 @@ class SqliteDltpGenerator:
         seg_res = gen.parse_seg_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, polygon=polygon)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
-            image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
-            image_base_path, method, creation_time, modification_time, name = seg_res
+        image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
+        image_base_path, method, creation_time, modification_time, name = seg_res
         # batch create eleven specific table
         # gen.batch_create_dltp_tables()
         gen.batch_get_cleaned_dltp_tables()

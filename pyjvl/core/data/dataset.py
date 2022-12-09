@@ -2,6 +2,8 @@
 Copyright (C) 2022 JABIL
 
 '''
+import asyncio
+import time
 from copy import deepcopy
 from ..utilities import *
 from .label_info import *
@@ -470,15 +472,16 @@ class BaseDataset:
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
         if cls.__name__ == 'ClassificationDataset':
-            imgs, infos = SqliteDltpParsing(path).to_dataset()
+            imgs, infos = SqliteDltpParsing(path).to_dataset(db_data)
             new_dataset = cls(imgs, infos)
         elif NAME_MATCH[method] == cls.__name__:
-            imgs, infos = SqliteDltpParsing(path).to_dataset()
+            imgs, infos = SqliteDltpParsing(path).to_dataset(db_data)
             new_dataset = cls(imgs, infos)
         else:
             raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
         new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].endswith(':over'))
         new_dataset.infos = new_dataset.infos.tfm(remove_miss_and_error)
+
         return new_dataset
 
     @classmethod
@@ -967,13 +970,15 @@ class AnomalyDataset(SemanticSegmDataset):
         from ..integrations.mvtec_dlp.utils import SqliteDltpParsing
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
-        imgs, infos = SqliteDltpParsing(path).to_dataset()
+        imgs, infos = SqliteDltpParsing(path).to_dataset(db_data)
+
         if method == 'ANOMALY_DETECTION':
             infos = ClassificationLabelInfoList(infos)
         def _info_to_anomaly(i):
             infos[i].image_size = get_img_shape(imgs[i])
             infos[i] = infos[i].to_anomaly()
         thread_pool(_info_to_anomaly, range(len(imgs)))
+
         return cls(imgs, infos)
 
     def to_classification_dataset(self):
