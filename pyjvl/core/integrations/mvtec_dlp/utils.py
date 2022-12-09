@@ -393,7 +393,7 @@ class SqliteDltpParsing:
 
         infos = [ObjDetectionLabelInfo({'labels': tmp_imgs_infos[key]['labels'], 'boxes': tmp_imgs_infos[key][
             'boxes']}) if not rotate else ObjDetectionOrientedLabelInfo(
-            {'labels': tmp_imgs_infos[key]['labels'], 'boxes': tmp_imgs_infos[key]['boxes']}) for key, value in
+            {'labels': tmp_imgs_infos[key]['labels'], 'rot_boxes': tmp_imgs_infos[key]['rot_boxes']}) for key, value in
                  tmp_imgs_infos.items()]
         if len(image_splits_mapping_type) > 0:
             img_id_to_idx = {img_id: idx for idx, img_id in enumerate(imgs_id_list)}
