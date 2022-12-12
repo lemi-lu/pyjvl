@@ -63,6 +63,23 @@ class BaseDataset:
         self.train_tensor_tfms = list()
         self.val_tensor_tfms = list()
 
+        self.imgs_cache = dict()
+        self.enable_imgs_cache = False
+        self.cache_size = None
+
+    def enable_cache(self, is_enable=True, cache_size=None):
+        '''
+        is_enable (bool): enable or disable img cache
+                     img cache will clear when disable it
+        cache_size (tuple(w, h)): img size for reduce cache memory usage
+        '''
+        self.enable_imgs_cache = is_enable
+        if is_enable is False:
+            self.imgs_cache.clear()
+        if cache_size != self.cache_size:
+            self.imgs_cache.clear()
+        self.cache_size = cache_size
+
     def update_infos_image_size(self):
         def update_image_size(i):
             img = self.imgs[i]
@@ -238,6 +255,20 @@ class BaseDataset:
         '''
         return len(self.imgs)
 
+    def _load_img(self, path):
+        if self.enable_imgs_cache:
+            if path in self.imgs_cache:
+                return self.imgs_cache[path]
+            else:
+                import cv2
+                img = open_img(path, self.color_mode)
+                if self.cache_size is not None:
+                    img = cv2.resize(img, self.cache_size)
+                self.imgs_cache[path] = img
+        else:
+            img = open_img(path, self.color_mode)
+        return img
+
     def __getitem__(self, idx):
         '''
         a.__getitem__[idx] <==> a[idx]
@@ -251,7 +282,7 @@ class BaseDataset:
         '''
         img = self.imgs[idx]
         if isinstance(img, (str, Path)):
-            img = open_img(img, self.color_mode)
+            img = self._load_img(img)
         item = self._get_base_item(idx)
         item = deepcopy(item)
         item['img'] = img
@@ -1010,4 +1041,3 @@ class AnomalyDataset(SemanticSegmDataset):
             for info in self.infos:
                 if info['labels']:
                     info.split_type = 'val'
-
