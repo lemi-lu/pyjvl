@@ -52,7 +52,7 @@ def _show_features_and_diffs(features, diffs, max_cnt=1000000):
 
         axes[0].hist(sample_err.flatten().cpu().numpy(), color='r', alpha=0.5, bins=100)
         axes[1].scatter(fv_complexity, sample_err.flatten(), c='r', alpha=0.5, s=1)
-    plt.show()
+    plt.show(block=False)
 
 
 def _show_fv_hist(fv, prefix, seed=1234, max_cnt=100000):
@@ -67,7 +67,7 @@ def _show_fv_hist(fv, prefix, seed=1234, max_cnt=100000):
         fv_i = sample_ch[i]
         _ = ax.hist(sample_fv[:, i].cpu().numpy(), bins=100)
         ax.set_title(prefix + f' F: {fv_i}')
-    plt.show()
+    plt.show(block=False)
 
 
 class UFAD(GeneralModel):
