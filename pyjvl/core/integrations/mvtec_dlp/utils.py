@@ -288,18 +288,18 @@ class SqliteDltpParsing:
     def parse_base_obj(self, db_data):
         # Take the image_base_path and make a judgment
         image_base_path = db_data['project']['image_base_path'][0]
-        if image_base_path is not None:
-            if image_base_path.startswith('file:'):
-                image_base_path = Path(image_base_path).relative_to('file:')
-            else:
-                image_base_path = Path(image_base_path)
-
         imgs = []
-        for img_path in db_data['images']['url']:
-            img_path = img_path.replace('\\', '/')
-            if img_path.startswith('file:'):
-                img_path = img_path.split('file:')[-1]
-            imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
+        if image_base_path is not None:
+            for img_path in db_data['images']['url']:
+                img_path = img_path.replace('\\', '/')
+                imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
+        else:
+            for img_path in db_data['images']['url']:
+                img_path = img_path.replace('\\', '/')
+                if img_path.startswith('file:'):
+                    img_path = img_path.split('file:///')[-1]
+                imgs.append(os.path.abspath(img_path))
+
         imgs = [Path(str(img_path)) for img_path in imgs]
 
         labelclasses_name = db_data['labelclasses']['name']
