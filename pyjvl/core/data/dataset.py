@@ -2,8 +2,6 @@
 Copyright (C) 2022 JABIL
 
 '''
-import asyncio
-import time
 from copy import deepcopy
 from ..utilities import *
 from .label_info import *
@@ -54,7 +52,7 @@ class BaseDataset:
 
         self.color_mode = color_mode
 
-        if len(self.infos) > 0 and self.infos[0].image_size == (0,0):
+        if len(self.infos) > 0 and self.infos[0].image_size == (0, 0):
             self.update_infos_image_size()
 
         self.train_numpy_tfms = list()
@@ -547,7 +545,7 @@ class BaseDataset:
         from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
 
         if not os.path.isabs(path):
-            path = Path(os.path.join(os.getcwd(), path)).resolve()
+            path = os.path.abspath(path)
         imgs_common_path = os.path.commonpath(self.imgs)
         try:
             os.path.commonpath([path, imgs_common_path])
