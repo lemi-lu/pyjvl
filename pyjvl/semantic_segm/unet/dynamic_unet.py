@@ -22,7 +22,7 @@ from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import SemanticSegmDataset
 from pyjvl.core.utilities.region import mask_to_rle, rle_scale
 from pyjvl.semantic_segm.core.model import SegmentationModel
-from pyjvl.semantic_segm.core.losses import dice_loss, multiclass_dice_coeff, dice_coeff
+from pyjvl.semantic_segm.core.losses import dice_loss, multiclass_dice_coeff, dice_coeff, tversky_loss
 
 
 class DynamicUnet(SegmentationModel):
@@ -40,6 +40,7 @@ class DynamicUnet(SegmentationModel):
                  learning_rate: float = 1e-4,
                  optimizer: str = "AdamW",
                  lr_scheduler: Union[str, Callable] = None,
+                 loss_func: str = 'dice',
                  metrics=None,
                  ):
         """Unet_ is a fully convolution neural network for image semantic segmentation. Consist of *encoder*
@@ -65,6 +66,7 @@ class DynamicUnet(SegmentationModel):
             decoder_attention_type: Attention module used in decoder of the model. Available options are
                     **None** and **scse** (https://arxiv.org/abs/1808.08127).
             in_channels: A number of input channels for the model, default is 3 (RGB images)
+            loss_func: when optimizing the model, the loss function can be selected : [dice, tversky]
 
         Returns:
             ``torch.nn.Module``: DynamicUnet
@@ -113,10 +115,7 @@ class DynamicUnet(SegmentationModel):
 
         self.initialize()
         self.criterion = nn.CrossEntropyLoss()
-        model_parameters = filter(lambda p: p.requires_grad, self.parameters())
-        _optimizer = optim.AdamW(model_parameters, lr=learning_rate, weight_decay=1e-3)
-        # goal: maximize Dice score
-        self.scheduler = optim.lr_scheduler.ReduceLROnPlateau(_optimizer, 'max', patience=2)
+        self.loss_func = loss_func
 
     def to_target_format(self, images, targets):
         device = images.device
@@ -151,10 +150,14 @@ class DynamicUnet(SegmentationModel):
 
         true_masks = self.to_target_format(images, targets)
         masks_pred = self.forward(images)
-        loss = self.criterion(masks_pred, true_masks) \
-            + dice_loss(F.softmax(masks_pred, dim=1).float(),
-                        true_masks,
-                        multiclass=True)
+        if self.loss_func == 'dice':
+            loss = self.criterion(masks_pred, true_masks) \
+                + dice_loss(F.softmax(masks_pred, dim=1).float(),
+                            true_masks,
+                            multiclass=True)
+        else:
+            loss = self.criterion(masks_pred, true_masks) \
+                + tversky_loss(F.softmax(masks_pred, dim=1).float(), true_masks)
 
         log_dict = {"train_loss": loss.item()}
         self.log_dict(log_dict,
@@ -177,10 +180,14 @@ class DynamicUnet(SegmentationModel):
 
         mask_true = self.to_target_format(images, targets)
         mask_pred = self.forward(images)
-        val_loss = self.criterion(mask_pred, mask_true) \
-                   + dice_loss(F.softmax(mask_pred, dim=1).float(),
-                               mask_true,
-                               multiclass=True)
+        if self.loss_func == 'dice':
+            val_loss = self.criterion(mask_pred, mask_true) \
+                       + dice_loss(F.softmax(mask_pred, dim=1).float(),
+                                   mask_true,
+                                   multiclass=True)
+        else:
+            val_loss = self.criterion(mask_pred, mask_true) \
+                + tversky_loss(F.softmax(mask_pred, dim=1).float(), mask_true)
 
         if len(self.labelset) == 1:
             mask_pred = (F.sigmoid(mask_pred) > 0.5).float()
@@ -191,8 +198,6 @@ class DynamicUnet(SegmentationModel):
             # compute the Dice score, ignoring background
             dice_score += multiclass_dice_coeff(mask_pred[:, 1:, ...], mask_true[:, 1:, ...],
                                                 reduce_batch_first=False)
-
-        self.scheduler.step(dice_score)
 
         log_dict = {"dice_score": dice_score,
                     "val_loss": val_loss}

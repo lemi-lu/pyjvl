@@ -1310,7 +1310,7 @@ class BaseLabelInfoList(list):
                 count_dict[label][split_type] += 1
         data = pd.DataFrame(count_dict).T
         data['labels'] = data.index
-        data['total_count'] =data['train'] + data['val'] + data['test'] 
+        data['total_count'] = data['train'] + data['val'] + data['test']
         data = data.sort_values('total_count', ascending=False)
         fig = px.bar(data, x="labels", y=["train", "val", "test"])
         fig.show()
