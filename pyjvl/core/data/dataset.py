@@ -85,6 +85,7 @@ class BaseDataset:
                 self.infos[i].image_size = img.shape
             else:
                 self.infos[i].image_size = get_img_shape(img)
+
         thread_pool(update_image_size, range(len(self)))
 
     def set_color_mode(self, color_mode):
@@ -109,12 +110,12 @@ class BaseDataset:
                 label_index = []
                 for detection in sample.ground_truth.detections:
                     label_index.append(detection['index'])
-                idx2[sample.index]=label_index
+                idx2[sample.index] = label_index
             if dataset_type == 'polygon':
                 label_index = []
                 for detection in sample.ground_truth.polylines:
                     label_index.append(detection['index'])
-                idx2[sample.index]=label_index
+                idx2[sample.index] = label_index
         new_dataset = deepcopy(self)
         if dataset_type != 'other':
             for index in idx2.keys():
@@ -363,7 +364,7 @@ class BaseDataset:
             data.infos.clear()
         return data
 
-    def to_sub_dataset(self, subset_folder, roi, mask=None, roi_align=None, img_format='png', img_quality=95):
+    def to_sub_dataset(self, subset_folder, roi_dltp, roi_align=None, img_format='png', img_quality=95):
         '''
         subset_folder (str): /path/of/sub_dataset_folder/
                 sub_dataset_folder:
@@ -371,51 +372,76 @@ class BaseDataset:
                     │   ├── images
                     │   │   ├── a.jpg
                     │   │   └── b.jpb
-                    │   ├── info.yaml
                     │   └── projects
                     │       └── roi1_classification.dltp
                     └── roi2
+                    └── info.json
 
-        roi (ROI): {'roi1': [x,y,w,h,r], 'roi2': [x,y,w,h,r]}
-        mask (MASK): {'roi1': np.ndarray(H,W), 'roi2': np.ndarray(H,W)}
+        roi_dltp (str): roi_dltp path
         roi_align (callable): for get offset and roate angle
         '''
-        from pyjvl.core.utilities.perspective import Perspective
-
-        subset_folder = Path(subset_folder)
-        idxs = list(range(len(self)))
-        all_sub_imgs = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
-        all_sub_infos = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
-        all_sub_offset_infos = {roi_name: {} for roi_name in roi.keys()}
 
         def _process_one_img(i):
             img_path = self.imgs[i]
-            info = self.infos[i]
             img = open_img(img_path)
+            offset = (0, 0, 0) if roi_align is None else roi_align(img)
+            all_sub_offset_infos[i] = offset
             for roi_name, roi_rot_box in roi.items():
-                offset = (0,0,0) if roi_align is None else roi_align(img)
-                all_sub_offset_infos[roi_name][img_path] = offset
-                roi_rot_box = roi.get(roi_name)
-                out_img_name = img_path.name
-                if not out_img_name.endswith(img_format):
-                    out_img_name = out_img_name + '.' + img_format
-                sub_img_path = subset_folder / roi_name / 'images' / out_img_name
-                new_img = roi.get_roi_img(img, roi_name, offset=offset, mask=mask)
-                save_img(new_img, sub_img_path, img_quality=img_quality)
-                all_sub_imgs[roi_name][i] = sub_img_path
-                sub_info = info.to_sub_info(roi_rot_box)
-                all_sub_infos[roi_name][i] = sub_info
+                roi_rot_box = roi.get(roi_name, offset)
+                roi_img = roi.get_roi_img(img, roi_name, offset)
+                save_path = subset_folder / roi_name / 'images' / (img_path.stem + f'.{img_format}')
+                all_sub_imgs[roi_name][i] = save_path.absolute()
+                all_sub_infos[roi_name][i] = self.infos[i].to_sub_info(roi_rot_box)
+                save_img(roi_img, save_path, img_quality=img_quality)
 
+        subset_folder = Path(subset_folder)
+        roi = ROI.from_dltp(Path(roi_dltp))
+        roi_names = list(roi.keys())
+        idxs = list(range(len(self)))
+        all_sub_imgs = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
+        all_sub_infos = {roi_name: [None for _ in idxs] for roi_name in roi.keys()}
+        all_sub_offset_infos = [None for _ in idxs]
         thread_pool(_process_one_img, idxs)
-
+        roi_dict = {'offset': all_sub_offset_infos, 'roi_names': roi_names,
+                    'roi_boxes': [roi.get(roi_name) for roi_name in roi_names]}
+        roi_dict['imgs'] = [str(img) for img in self.imgs]
         for roi_name in roi.keys():
             sub_data = self.__class__(all_sub_imgs[roi_name], all_sub_infos[roi_name])
-            sub_data.to_dltp(subset_folder / roi_name / 'projects' / (roi_name + '.dltp'))
-            obj_to_yaml(all_sub_offset_infos[roi_name], subset_folder / roi_name / 'info.yaml')
+            dltp_path = Path(os.path.join(subset_folder, roi_name, 'projects', roi_name + '.dltp'))
+            sub_data.to_dltp(dltp_path)
+        obj_to_json(roi_dict, subset_folder / 'info.json')
 
     @classmethod
-    def from_sub_dataset(cls, subset_folder):
-        pass
+    def from_sub_dataset(cls, sub_json):
+        '''
+        get_origin_dataset from subset_dataset json
+        '''
+        json_path = sub_json
+        json_info = obj_from_json(json_path)
+        dltp_dict = {}
+
+        for roi_name in json_info['roi_names']:
+            dltp_dict[roi_name] = cls.from_dltp(
+                Path(json_path).parent / roi_name / 'projects' / f'{roi_name}.dltp')
+
+        new_imgs = []
+        new_infos = []
+        roi = ROI(json_info['roi_names'], json_info['roi_boxes'])
+        for index1, img in enumerate(json_info['imgs']):
+            offset = json_info['offset'][index1]
+            master_info = None
+            for index2, roi_name in enumerate(json_info['roi_names']):
+                info = dltp_dict[roi_name].infos[index1]
+                roi_rot_box = roi.get(roi_name, offset)
+                if master_info is None:
+                    master_info = info.to_master_info(roi_rot_box)
+                else:
+                    master_info = info.to_master_info(roi_rot_box) + master_info
+            new_infos.append(master_info)
+            new_imgs.append(img)
+        new_infos = cls.infos_class(new_infos)
+        new_dataset = cls(new_imgs, new_infos)
+        return new_dataset
 
     def clean_predict_infos(self):
         ''' clean predict infos from dataset infos
@@ -727,7 +753,7 @@ class BaseDataset:
             if dataset_name.startswith('temp_') and len(dataset_name) > 29:
                 dataset_name = dataset_name[:29]
             if dataset_name.startswith('temp_') and (now_time - datetime.strptime(dataset_name[5:],
-                                                 '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
+                                                                                  '%y.%m.%d.%H.%M.%S.%f')).total_seconds() >= 3600 * 24:
                 fo.delete_dataset(dataset_name)
 
         dataset_info = self.dataset_info()
@@ -834,9 +860,11 @@ class ClassificationDataset(BaseDataset):
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
         if self.dataset_info().multi_label:
-            return MultiClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+            return MultiClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata,
+                                           name=name, in_jupyter=in_jupyter)
         else:
-            return SingleClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+            return SingleClassificationEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata,
+                                            name=name, in_jupyter=in_jupyter)
 
 
 class ObjDetectionDataset(BaseDataset):
@@ -879,7 +907,8 @@ class ObjDetectionDataset(BaseDataset):
         return item
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
-        return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+        return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name,
+                                in_jupyter=in_jupyter)
 
 
 class ObjDetectionOrientedDataset(BaseDataset):
@@ -897,7 +926,8 @@ class ObjDetectionOrientedDataset(BaseDataset):
         raise NotImplementedError
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
-        return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+        return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata,
+                                        name=name, in_jupyter=in_jupyter)
 
 
 class InstanceSegmDataset(BaseDataset):
@@ -915,7 +945,8 @@ class InstanceSegmDataset(BaseDataset):
         raise NotImplementedError
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
-        return InstanceSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+        return InstanceSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name,
+                                in_jupyter=in_jupyter)
 
 
 class SemanticSegmDataset(BaseDataset):
@@ -951,14 +982,15 @@ class SemanticSegmDataset(BaseDataset):
         dataset = super().to_fiftyone(name=name, persistent=persistent, overwrite=overwrite)
         mask_targets = {}
         for index, item in enumerate(self.labelset()):
-            if index !=0:
+            if index != 0:
                 mask_targets[index] = item
         dataset.default_mask_targets = mask_targets
         dataset.save()
         return dataset
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
-        return SemanticSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+        return SemanticSegmEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name,
+                                in_jupyter=in_jupyter)
 
 
 class AnomalyDataset(SemanticSegmDataset):
@@ -1003,9 +1035,11 @@ class AnomalyDataset(SemanticSegmDataset):
 
         if method == 'ANOMALY_DETECTION':
             infos = ClassificationLabelInfoList(infos)
+
         def _info_to_anomaly(i):
             infos[i].image_size = get_img_shape(imgs[i])
             infos[i] = infos[i].to_anomaly()
+
         thread_pool(_info_to_anomaly, range(len(imgs)))
 
         return cls(imgs, infos)
@@ -1024,7 +1058,8 @@ class AnomalyDataset(SemanticSegmDataset):
         return ObjDetectionDataset(imgs=imgs, infos=infos)
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
-        return AnomalyEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name, in_jupyter=in_jupyter)
+        return AnomalyEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name,
+                           in_jupyter=in_jupyter)
 
     def random_split(self, train_pct=0.6, train_only_good=True):
         '''

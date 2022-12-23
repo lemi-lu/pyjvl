@@ -1506,6 +1506,7 @@ class CrossLineAlignTool(CaliperUI):
             c_result_1 = self._c_line1.run(img)
             c_result_2 = self._c_line2.run(img)
             result = self._get_result(c_result_1, c_result_2)
+            self.result = result
             if not result.find:
                 return None
             else:

@@ -717,4 +717,5 @@ class CaliperUI(InteractiveUI):
             c_result = self._c.run(img)
             self._result = c_result
             result = self._get_result(c_result)
+            self.result = result
             return result
