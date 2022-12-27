@@ -7,6 +7,7 @@ from ..utilities import *
 from .label_info import *
 from ..evaluation import *
 from ..integrations import *
+from .dataset_conversion import DatasetConversion
 
 __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'ObjDetectionOrientedDataset', 'InstanceSegmDataset',
@@ -87,6 +88,17 @@ class BaseDataset:
                 self.infos[i].image_size = get_img_shape(img)
 
         thread_pool(update_image_size, range(len(self)))
+
+    def convert(self, dataset_class, prefix=None):
+        '''
+        Convert a dataset to another dataset
+        dataset_class (Class): Class of Dataset to be converted
+        prefix (str): Prefix of labels
+        '''
+        data_conversion = DatasetConversion(self)
+        dataset_type = dataset_class.__name__[:-7]
+        new_dataset = data_conversion.to_dataset(dataset_type, prefix=prefix)
+        return new_dataset
 
     def set_color_mode(self, color_mode):
         self.color_mode = color_mode
@@ -419,23 +431,22 @@ class BaseDataset:
         json_path = sub_json
         json_info = obj_from_json(json_path)
         dltp_dict = {}
-
+        img_list_dict = {}
         for roi_name in json_info['roi_names']:
             dltp_dict[roi_name] = cls.from_dltp(
                 Path(json_path).parent / roi_name / 'projects' / f'{roi_name}.dltp')
-
+            img_list_dict[roi_name] = [img.stem.split('.')[0] for img in dltp_dict[roi_name].imgs]
         new_imgs = []
         new_infos = []
         roi = ROI(json_info['roi_names'], json_info['roi_boxes'])
         for index1, img in enumerate(json_info['imgs']):
             offset = json_info['offset'][index1]
-            master_info = None
-            for index2, roi_name in enumerate(json_info['roi_names']):
-                info = dltp_dict[roi_name].infos[index1]
-                roi_rot_box = roi.get(roi_name, offset)
-                if master_info is None:
-                    master_info = info.to_master_info(roi_rot_box)
-                else:
+            master_info = cls.info_class()
+            for roi_name in json_info['roi_names']:
+                if Path(img).stem in img_list_dict[roi_name]:
+                    index2 = img_list_dict[roi_name].index(Path(img).stem)
+                    info = dltp_dict[roi_name].infos[index2]
+                    roi_rot_box = roi.get(roi_name, offset)
                     master_info = info.to_master_info(roi_rot_box) + master_info
             new_infos.append(master_info)
             new_imgs.append(img)

@@ -5,9 +5,6 @@ Copyright (C) 2022 JABIL
 import random
 from copy import deepcopy
 from pyjvl.core.utilities.perspective import Perspective
-
-import numpy as np
-
 from ..utilities import *
 
 __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
@@ -267,7 +264,7 @@ class ClassificationLabelInfo(BaseLabelInfo):
         regions = []
         if labels:
             h, w = self.image_size[:2]
-            regions = [box_to_rle((0, 0, w-1, h-1))]
+            regions = [box_to_rle((0, 0, w - 1, h - 1))]
         info = AnomalyLabelInfo({'labels': labels, 'regions': regions})
         info.split_type = self.split_type
         info.image_size = self.image_size
@@ -396,8 +393,8 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
                     continue
                 if label1 == label2:
                     iou = calc_box_iou(box1, box2)
-                    if iou>=iou_threshold:
-                        need_save[index2]=False
+                    if iou >= iou_threshold:
+                        need_save[index2] = False
         new_info = deepcopy(self)
         new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
         new_info['boxes'] = [box for box, save in zip(self['boxes'], need_save) if save]
@@ -414,7 +411,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             right = _clip(box[2], x_min, x_max)
             bottom = _clip(box[3], y_min, y_max)
             new_box = [left, top, right, bottom]
-            if left==right or top == bottom:
+            if left == right or top == bottom:
                 return None
             return new_box
 
@@ -450,7 +447,8 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             h_ratio = ratio
         else:
             w_ratio, h_ratio = ratio
-        new_info['boxes'] = [[box[0] * w_ratio, box[1] * h_ratio, box[2] * w_ratio, box[3] * h_ratio] for box in self['boxes']]
+        new_info['boxes'] = [[box[0] * w_ratio, box[1] * h_ratio, box[2] * w_ratio, box[3] * h_ratio] for box in
+                             self['boxes']]
         return new_info
 
     def get_propertys(self):
@@ -491,7 +489,7 @@ class ObjDetectionLabelInfo(BaseLabelInfo):
             assert isinstance(box, list)
             l, t, r, b = box
 
-            if l < 0 or t < 0 or r < 0 or b < 0 or (r-l) <= 0 or (b-t) <= 0:
+            if l < 0 or t < 0 or r < 0 or b < 0 or (r - l) <= 0 or (b - t) <= 0:
                 raise Exception("the position of bounding box is incorrect!"
                                 "\nplease check your box info carefully")
 
@@ -617,8 +615,8 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
                     continue
                 if label1 == label2:
                     iou = calc_rot_box_iou(rot_box1, rot_box2)
-                    if iou>=iou_threshold:
-                        need_save[index2]=False
+                    if iou >= iou_threshold:
+                        need_save[index2] = False
         new_info = deepcopy(self)
         new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
         new_info['rot_boxes'] = [rot_box for rot_box, save in zip(self['rot_boxes'], need_save) if save]
@@ -646,7 +644,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
     def offset(self, xy):
         new_info = deepcopy(self)
         x, y = xy
-        new_info['rot_boxes'] = [[rot_box[0] + x, rot_box[1] + y, 
+        new_info['rot_boxes'] = [[rot_box[0] + x, rot_box[1] + y,
                                   rot_box[2] + x, rot_box[3] + y, rot_box[4]] for rot_box in self['rot_boxes']]
         return new_info
 
@@ -657,7 +655,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
             h_ratio = ratio
         else:
             w_ratio, h_ratio = ratio
-        new_info['rot_boxes'] = [[rot_box[0] * w_ratio, rot_box[1] * h_ratio, rot_box[2] * w_ratio, 
+        new_info['rot_boxes'] = [[rot_box[0] * w_ratio, rot_box[1] * h_ratio, rot_box[2] * w_ratio,
                                   rot_box[3] * h_ratio, rot_box[4]] for rot_box in self['rot_boxes']]
         return new_info
 
@@ -692,7 +690,7 @@ class ObjDetectionOrientedLabelInfo(BaseLabelInfo):
         info = deepcopy(self)
         kps = rot_boxes_to_kps(self['rot_boxes'])
         kps_on_img = KeypointsOnImage([Keypoint(x=kp[0], y=kp[1]) for kp in kps],
-                shape=ori_img_shape)
+                                      shape=ori_img_shape)
         aug_kps_on_img = tfm.augment_keypoints([kps_on_img])[0]
         aug_kps = [(kp.x, kp.y) for kp in aug_kps_on_img.keypoints]
         info['rot_boxes'] = kps_to_rot_boxes(aug_kps, tfm_img_shape)
@@ -767,7 +765,8 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             return sample
 
         polygons = []
-        for index, (label, score, polygon) in enumerate(zip(predict_info['labels'], predict_info['scores'], predict_info['polygons'])):
+        for index, (label, score, polygon) in enumerate(
+                zip(predict_info['labels'], predict_info['scores'], predict_info['polygons'])):
             if label is None:
                 break
             polygon = [tuple(i) for i in real_to_scale(polygon, self.image_size)]
@@ -812,8 +811,8 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
                     continue
                 if label1 == label2:
                     iou = calc_polygon_iou(polygon1, polygon2)
-                    if iou>=iou_threshold:
-                        need_save[index2]=False
+                    if iou >= iou_threshold:
+                        need_save[index2] = False
         new_info = deepcopy(self)
         new_info['labels'] = [label for label, save in zip(self['labels'], need_save) if save]
         new_info['polygons'] = [polygon for polygon, save in zip(self['polygons'], need_save) if save]
@@ -828,7 +827,7 @@ class InstanceSegmLabelInfo(BaseLabelInfo):
             new_polygon[:, 0] = new_polygon[:, 0].clip(x_min, x_max)
             new_polygon[:, 1] = new_polygon[:, 1].clip(y_min, y_max)
             area = get_polygon_area(new_polygon)
-            if area >0:
+            if area > 0:
                 return new_polygon
             return None
 
@@ -1013,7 +1012,7 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         pred_scores_map = dict()
         for l in labelset:
             _scores = [_s for _l, _s in zip(self['labels'], self['scores'])
-                        if l == l and _s != None]
+                       if l == l and _s != None]
             if _scores:
                 pred_scores_map[l] = max(_scores)
             else:
@@ -1131,8 +1130,9 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
             ground_truth = 'bad'
         bad_conf = 0
         if 'bad' in predict_info['labels']:
-            bad_conf = round(np.max(np.array(predict_info['scores'])).item(),3)
-        class_info = ClassificationLabelInfo({'labels':[ground_truth, 'good', 'bad'],'scores':[None, 1-bad_conf, bad_conf]})
+            bad_conf = round(np.max(np.array(predict_info['scores'])).item(), 3)
+        class_info = ClassificationLabelInfo(
+            {'labels': [ground_truth, 'good', 'bad'], 'scores': [None, 1 - bad_conf, bad_conf]})
         class_info.split_type = self.split_type
         return class_info
 
@@ -1150,11 +1150,11 @@ class AnomalyLabelInfo(SemanticSegmLabelInfo):
                 new_scores = []
                 new_boxes = []
             if 'bad' in predict_info['labels']:
-                bad_conf = round(np.max(np.array(predict_info['scores'])).item(),3)
+                bad_conf = round(np.max(np.array(predict_info['scores'])).item(), 3)
                 new_labels.append('bad')
                 new_scores.append(bad_conf)
                 new_boxes.append(box)
-            detection_info = ObjDetectionLabelInfo({'labels':new_labels, 'scores':new_scores, 'boxes':new_boxes})
+            detection_info = ObjDetectionLabelInfo({'labels': new_labels, 'scores': new_scores, 'boxes': new_boxes})
             detection_info.split_type = self.split_type
         else:
             raise NotImplementedError
@@ -1306,7 +1306,7 @@ class BaseLabelInfoList(list):
                 labels = ['background']
             for label in labels:
                 if label not in count_dict.keys():
-                    count_dict[label] = {'train':0, 'val':0, 'test':0}
+                    count_dict[label] = {'train': 0, 'val': 0, 'test': 0}
                 count_dict[label][split_type] += 1
         data = pd.DataFrame(count_dict).T
         data['labels'] = data.index
@@ -1464,6 +1464,7 @@ class SemanticSegmLabelInfoList(BaseLabelInfoList):
 class AnomalyLabelInfoList(SemanticSegmLabelInfoList):
     ''' Anomaly infos for AnomalyDataset
     '''
+
     def __init__(self, info_list):
         super(SemanticSegmLabelInfoList, self).__init__([AnomalyLabelInfo(info) for info in info_list])
 
