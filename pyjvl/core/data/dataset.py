@@ -537,7 +537,7 @@ class BaseDataset:
 
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
-        if cls.__name__ == 'ClassificationDataset':
+        if cls.__name__ == 'ClassificationDataset' and (NAME_MATCH[method] in ['ClassificationDataset', 'AnomalyDataset']):
             imgs, infos = SqliteDltpParsing(path).to_dataset(db_data)
             new_dataset = cls(imgs, infos)
         elif NAME_MATCH[method] == cls.__name__:
@@ -583,14 +583,18 @@ class BaseDataset:
 
         if not os.path.isabs(path):
             path = os.path.abspath(path)
-        imgs_common_path = os.path.commonpath(self.imgs)
-        try:
-            os.path.commonpath([path, imgs_common_path])
-        except ValueError:
-            raise ValueError("""imgs_path and save_path don't have the same drive\n
-            Please re-enter the path and save the same root path as the image path\n
-            Image Path Example: %s""" % imgs_common_path)
-
+        if image_base_path_mode not in [1, 2, 3]:
+            raise ValueError('Please enter the specified value, Optional:[1,2,3] ')
+        else:
+            if image_base_path_mode == 1:
+                try:
+                    imgs_common_path = os.path.commonpath(self.imgs)
+                    os.path.commonpath([path, imgs_common_path])
+                except ValueError:
+                    print("""=======================Warning=======================\n
+                    Because imgs_path and save_path don't have the same drive\n
+                    This code will change the storage path to absolute path Automatically\n""")
+                    image_base_path_mode = 3
         os.makedirs(os.path.dirname(path), exist_ok=True)
         infos = self.infos.get_ground_truth_infos()
         SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode, anomaly=anomaly)

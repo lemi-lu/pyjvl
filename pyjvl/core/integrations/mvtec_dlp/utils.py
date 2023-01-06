@@ -291,9 +291,12 @@ class SqliteDltpParsing:
         imgs = []
         if image_base_path is not None:
             for img_path in db_data['images']['url']:
-                img_path = img_path.replace('\\', '/')
-                imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
-        else:
+                if img_path.startswith('file'):  # save image method is absolute image base path
+                    imgs.append(img_path.split('file:///')[-1])
+                else:  # save image method is relative path to the project folder
+                    img_path = img_path.replace('\\', '/')
+                    imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
+        else:  # no image base path which means all images are stored with their absolute paths
             for img_path in db_data['images']['url']:
                 img_path = img_path.replace('\\', '/')
                 if img_path.startswith('file:'):
@@ -1168,55 +1171,77 @@ class SqliteDltpGenerator:
         self.conn.commit()
         # print('batch insert table labels data successful')
 
-    @staticmethod
-    def parse_cls_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, anomaly):
-        from pyjvl.core.utilities.color import get_color_list
-
-        if parse_parent_dltp is not None:
-            project_data = parse_parent_dltp.parse_project()
-            image_base_path = project_data['image_base_path'][0]
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
-                              for img_path in imgs]
-            elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
-            else:
-                raise ValueError('Please enter the specified value ')
-            parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
-            parent_labelclasses_id = parent_labelclasses_data['id']
-            parent_labelclasses_name = parent_labelclasses_data['name']
-            parent_labelclasses_color = parent_labelclasses_data['color']
-            all_labelclasses_name = parent_labelclasses_name
-            method = project_data['method'][0]
+    def gen_base_dltp_from_parent(self, imgs, parse_parent_dltp, image_base_path_mode):
+        project_data = parse_parent_dltp.parse_project()
+        image_base_path = project_data['image_base_path'][0]
+        images_pid = [idx + 1 for idx in range(len(imgs))]
+        images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
+        if image_base_path_mode == 1:
+            final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
+            images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
+                          for img_path in imgs]
+        elif image_base_path_mode == 2 or image_base_path_mode == 3:
+            images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
         else:
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                imgs_common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
-                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
-                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
-                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
-                add_prefix = '..'
-                for _ in range(delete_length):
-                    image_base_path = add_prefix / image_base_path
-                image_base_path = str(image_base_path).replace('\\', '/')
-            elif image_base_path_mode == 2:
-                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
-                image_base_path = ''
-            elif image_base_path_mode == 3:
+            raise ValueError('Please enter the specified value ')
+        parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
+        parent_labelclasses_id = parent_labelclasses_data['id']
+        parent_labelclasses_name = parent_labelclasses_data['name']
+        parent_labelclasses_color = parent_labelclasses_data['color']
+        # Check whether a label is added
+        all_labelclasses_name = parent_labelclasses_name
+        method = project_data['method'][0]
+        name = project_data['name'][0]
+
+        return images_pid, images_extra_data, images_url, image_base_path, parent_labelclasses_id, \
+               parent_labelclasses_color, parent_labelclasses_name, all_labelclasses_name, method, name
+
+    def gen_base_dltp(self, imgs, save_dltp_path, image_base_path_mode):
+        images_pid = [idx + 1 for idx in range(len(imgs))]
+        images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
+        if image_base_path_mode == 1:
+            imgs_common_path = os.path.commonpath(imgs)
+            images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
+            path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
+            image_base_path = Path(imgs_common_path).relative_to(path_common_path)
+            delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
+            add_prefix = '..'
+            for _ in range(delete_length):
+                image_base_path = add_prefix / image_base_path
+            image_base_path = str(image_base_path).replace('\\', '/')
+        elif image_base_path_mode == 2:
+            images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
+            image_base_path = ''
+        elif image_base_path_mode == 3:
+            try:
                 common_path = os.path.commonpath(imgs)
                 images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
                 image_base_path = common_path
-            else:
-                raise ValueError('Please enter the specified value, Optional:[1,2,3] ')
+            except ValueError:
+                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
+                image_base_path = './'
+
+        return images_pid, images_extra_data, images_url, image_base_path
+
+    def gen_cls_dltp(self, imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, anomaly):
+        from pyjvl.core.utilities.color import get_color_list
+
+        if parse_parent_dltp is not None:
+            result_gen_base_dltp_from_parent = self.gen_base_dltp_from_parent(imgs, parse_parent_dltp,
+                                                                              image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path, parent_labelclasses_id, \
+                parent_labelclasses_color, parent_labelclasses_name, all_labelclasses_name, method, name \
+                = result_gen_base_dltp_from_parent
+        else:
+            result_gen_base_dltp = self.gen_base_dltp(imgs, save_dltp_path, image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path = result_gen_base_dltp
+
             if anomaly:
                 method = 'ANOMALY_DETECTION'
+                name = "ANOMALY_DETECTION_" + str(os.path.basename(image_base_path))
             else:
                 method = judge_method_type(infos[0].keys())
+                name = "Classification_" + str(os.path.basename(image_base_path))
 
             all_labelclasses_name = []
             parent_labelclasses_id = []
@@ -1256,16 +1281,15 @@ class SqliteDltpGenerator:
 
         creation_time = int(time.time())
         modification_time = int(time.time())
-        name = "Classification_" + str(os.path.basename(image_base_path))
 
         return images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
-               final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
-               creation_time, modification_time, name
+            final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
+            creation_time, modification_time, name
 
     def save_cls_res(self, save_dltp_path, parse_parent_dltp=None, image_base_path_mode=1, anomaly=False):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get classification essential information
-        cls_res = gen.parse_cls_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+        cls_res = gen.gen_cls_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, anomaly=anomaly)
         images_pid, images_url, images_extra_data, image_labels_labelclass_id, image_splits_mapping_type, \
         final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, image_base_path, method, \
@@ -1313,54 +1337,20 @@ class SqliteDltpGenerator:
 
         gen.close_database()
 
-    @staticmethod
-    def parse_det_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, rotate=True):
+    def gen_det_dltp(self, imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode, rotate=True):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
         from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp:
-            project_data = parse_parent_dltp.parse_project()
-            image_base_path = project_data['image_base_path'][0]
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
-                              for img_path in imgs]
-            elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
-            else:
-                raise ValueError('Please enter the specified value ')
-            parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
-            parent_labelclasses_id = parent_labelclasses_data['id']
-            parent_labelclasses_name = parent_labelclasses_data['name']
-            parent_labelclasses_color = parent_labelclasses_data['color']
-            # Check whether a label is added
-            all_labelclasses_name = parent_labelclasses_name
-            method = project_data['method'][0]
-            name = project_data['name'][0]
+            result_gen_base_dltp_from_parent = self.gen_base_dltp_from_parent(imgs, parse_parent_dltp,
+                                                                              image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path, parent_labelclasses_id, \
+                parent_labelclasses_color, parent_labelclasses_name, all_labelclasses_name, method, name \
+                = result_gen_base_dltp_from_parent
         else:
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                imgs_common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
-                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
-                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
-                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
-                add_prefix = '..'
-                for _ in range(delete_length):
-                    image_base_path = add_prefix / image_base_path
-                image_base_path = str(image_base_path).replace('\\', '/')
-            elif image_base_path_mode == 2:
-                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
-                image_base_path = ''
-            elif image_base_path_mode == 3:
-                common_path = os.path.commonpath(imgs)
-                images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
-                image_base_path = common_path
-            else:
-                raise ValueError('Please enter the specified value, Optional:[1,2,3]')
+            result_parse_base_dltp = self.gen_base_dltp(imgs, save_dltp_path, image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path = result_parse_base_dltp
+
             method = judge_method_type(infos[0].keys())
 
             all_labelclasses_name = []
@@ -1430,10 +1420,10 @@ class SqliteDltpGenerator:
                image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
                image_base_path, method, creation_time, modification_time, name
 
-    def save_det_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, rotate=True):
+    def save_det_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode, rotate=True):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get detection essential information
-        det_res = gen.parse_det_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+        det_res = gen.gen_det_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, rotate=rotate)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
         image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
@@ -1474,55 +1464,21 @@ class SqliteDltpGenerator:
             gen.batch_inserttable_image_filters(parse_parent_dltp, final_labelclasses_name)
         gen.close_database()
 
-    @staticmethod
-    def parse_seg_parent_dltp(imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
+    def gen_seg_dltp(self, imgs, infos, save_dltp_path, parse_parent_dltp, image_base_path_mode,
+                              polygon=False):
         from ..mvtec_dlp.region_blob import obj_to_region_blob
         from pyjvl.core.utilities.color import get_color_list
 
         if parse_parent_dltp:
-            project_data = parse_parent_dltp.parse_project()
-            image_base_path = project_data['image_base_path'][0]
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                final_base_path = (parse_parent_dltp.database_filename.parent / image_base_path).resolve()
-                images_url = [os.path.relpath(img_path.relative_to(final_base_path)).replace('\\', '/')
-                              for img_path in imgs]
-            elif image_base_path_mode == 2 or image_base_path_mode == 3:
-                images_url = [os.path.join(image_base_path, img_path).replace('\\', '/') for img_path in imgs]
-            else:
-                raise ValueError('Please enter the specified value ')
-
-            parent_labelclasses_data = parse_parent_dltp.parse_labelclasses()
-            parent_labelclasses_id = parent_labelclasses_data['id']
-            parent_labelclasses_name = parent_labelclasses_data['name']
-            parent_labelclasses_color = parent_labelclasses_data['color']
-            # Check whether a label is added
-            all_labelclasses_name = parent_labelclasses_name
-            method = project_data['method'][0]
-            name = project_data['name'][0]
+            result_gen_base_dltp_from_parent = self.gen_base_dltp_from_parent(imgs, parse_parent_dltp,
+                                                                              image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path, parent_labelclasses_id, \
+                parent_labelclasses_color, parent_labelclasses_name, all_labelclasses_name, method, name \
+                = result_gen_base_dltp_from_parent
         else:
-            images_pid = [idx + 1 for idx in range(len(imgs))]
-            images_extra_data = [b'\x00\x00\x00\x00' for _ in range(len(imgs))]
-            if image_base_path_mode == 1:
-                imgs_common_path = os.path.commonpath(imgs)
-                images_url = [Path(str(img_path).replace('\\', '/')).relative_to(imgs_common_path) for img_path in imgs]
-                path_common_path = os.path.commonpath([save_dltp_path, imgs_common_path])
-                image_base_path = Path(imgs_common_path).relative_to(path_common_path)
-                delete_length = len(Path(save_dltp_path).parent.parts) - len(Path(path_common_path).parts)
-                add_prefix = '..'
-                for _ in range(delete_length):
-                    image_base_path = add_prefix / image_base_path
-                image_base_path = str(image_base_path).replace('\\', '/')
-            elif image_base_path_mode == 2:
-                images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
-                image_base_path = ''
-            elif image_base_path_mode == 3:
-                common_path = os.path.commonpath(imgs)
-                images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
-                image_base_path = common_path
-            else:
-                raise ValueError('Please enter the specified value, Optional:[1,2,3]')
+            result_parse_base_dltp = self.gen_base_dltp(imgs, save_dltp_path, image_base_path_mode)
+            images_pid, images_extra_data, images_url, image_base_path = result_parse_base_dltp
+
             method = judge_method_type(infos[0].keys())
 
             all_labelclasses_name = []
@@ -1592,10 +1548,10 @@ class SqliteDltpGenerator:
                image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
                image_base_path, method, creation_time, modification_time, name
 
-    def save_seg_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode=1, polygon=False):
+    def save_seg_res(self, save_dltp_path, parse_parent_dltp, image_base_path_mode, polygon=False):
         gen = SqliteDltpGenerator(save_dltp_path)
         # get segmentation essential information
-        seg_res = gen.parse_seg_parent_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
+        seg_res = gen.gen_seg_dltp(self.imgs, self.infos, save_dltp_path, parse_parent_dltp,
                                             image_base_path_mode, polygon=polygon)
         images_pid, images_url, images_extra_data, labels_img_id, labels_labelclas_id, labels_region, \
         image_splits_mapping_type, final_labelclasses_id, final_labelclasses_name, final_labelclasses_color, \
@@ -1634,7 +1590,7 @@ class SqliteDltpGenerator:
 
         gen.close_database()
 
-    def save(self, save_dltp_path, image_base_path_mode=1, anomaly=False):
+    def save(self, save_dltp_path, image_base_path_mode, anomaly=False):
         import shutil
         import os.path as osp
 
