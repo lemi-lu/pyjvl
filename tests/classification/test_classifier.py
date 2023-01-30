@@ -94,7 +94,7 @@ def test_train_with_dltp(dltp_dir):
     tfms = [resize_to_32]
     data.set_numpy_tfms(tfms, tfms)
 
-    model = Classifier(data.dataset_info())
+    model = Classifier(data.dataset_info(), class_weights=data.balanced_class_weights())
 
     dm = data.to_data_module(bs=2, num_workers=0)
     trainer = pl.Trainer(max_epochs=2)

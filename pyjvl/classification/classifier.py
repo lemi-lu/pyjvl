@@ -4,9 +4,11 @@ Copyright (C) 2022 JABIL
 '''
 from copy import deepcopy
 from enum import Enum
+from functools import partial
 from types import FunctionType
 from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence, List, Dict
 
+import numpy
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -46,6 +48,7 @@ class Classifier(GeneralModel):
                  backbone: Union[str, Tuple[nn.Module, int]] = "swsl_resnet18",
                  head: Union[str, FunctionType, nn.Module] = "linear",
                  pool_type: Optional[str] = "avg",
+                 class_weights: Optional[Dict] = None,
                  pretrained: Union[bool, str] = True,
                  learning_rate: float = None,
                  optimizer: str = "Adam",
@@ -72,6 +75,17 @@ class Classifier(GeneralModel):
         self.labelset = data_info.labelset
         self.multi_label = data_info.multi_label
         self.num_classes = len(self.labelset)
+
+        if class_weights is not None:
+            weights = [class_weights[k] if k in class_weights else 1.0 for k in self.labelset]
+            self.register_buffer("class_weights", torch.tensor(weights))
+        else:
+            self.class_weights = None
+
+        loss_fn = (partial(F.binary_cross_entropy_with_logits, pos_weight=self.class_weights)
+                   if data_info.multi_label else
+                   partial(F.cross_entropy, weight=self.class_weights))
+        self.loss_fn = get_callable_dict(loss_fn)
 
         if isinstance(backbone, tuple):
             backbone, num_features = backbone
@@ -100,9 +114,6 @@ class Classifier(GeneralModel):
 
         if metrics is None:
             metrics = F1Score(num_classes) if (multi_label and num_classes) else Accuracy()
-
-        loss_fn = F.binary_cross_entropy_with_logits if multi_label else F.cross_entropy
-        self.loss_fn = get_callable_dict(loss_fn)
         return metrics
 
     def to_target_format(self, x: Tensor, y: Any) -> Any:

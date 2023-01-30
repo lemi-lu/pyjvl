@@ -836,6 +836,22 @@ class ClassificationDataset(BaseDataset):
     info_class = ClassificationLabelInfo
     infos_class = ClassificationLabelInfoList
 
+    def balanced_class_weights(self):
+        """
+        Compute the balanced class weights
+        Returns (Dict):
+            balanced class weights corresponding to `ds.labelset()`
+        """
+        dist = self.infos.get_dist()
+        labels = self.labelset()
+        total_size = sum(dist.values())
+        avg_weight = 1. / len(labels)
+        bcw = {}
+        for label in labels:
+            count = dist[label]
+            bcw[label] = avg_weight * total_size / count
+        return bcw
+
     @classmethod
     def from_folders(cls, folders, label_level=-1, split_level=None, recurse=True, followlinks=True):
         '''
