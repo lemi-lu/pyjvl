@@ -20,7 +20,7 @@ class PyEdgeParam:
         self._init = False
 
     def _get_json(self):
-        return {'sigma':self.sigma, 'threshold':self.threshold, 'select':self.select, 
+        return {'sigma':self.sigma, 'threshold':self.threshold, 'select':self.select,
                 'transition':self.transition, 'interpolation':self.interpolation}
 
     def _load_json(self, json):
@@ -48,7 +48,7 @@ class PyFitParam:
         self._init = False
 
     def _get_json(self):
-        return {'min_score':self.min_score, 'distance_threshold':self.distance_threshold, 
+        return {'min_score':self.min_score, 'distance_threshold':self.distance_threshold,
                  'max_num_iterations':self.max_num_iterations}
 
     def _load_json(self, json):
@@ -56,7 +56,7 @@ class PyFitParam:
         for attr in json.keys():
             setattr(self, attr, json[attr])
         self._init=False
-        
+
     def __repr__(self):
         return f'min score:{self.min_score:.2f}, distance_threshold:{self.distance_threshold:.1f}, max_num_iterations:{int(self.max_num_iterations)}'
 
@@ -112,7 +112,7 @@ class PyLineShapeParam:
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x_begin':self.x_begin, 
+        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x_begin':self.x_begin,
             'y_begin':self.y_begin, 'x_end':self.x_end, 'y_end':self.y_end}
 
     def _load_json(self, json):
@@ -148,7 +148,7 @@ class PyCircleShapeParam:
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x':self.x, 'y':self.y, 
+        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x':self.x, 'y':self.y,
                 'radius':self.radius, 'start_t':self.start_t, 'end_t':self.end_t}
 
     def _load_json(self, json):
@@ -191,9 +191,9 @@ class PyCounterShapeParam:
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'line1_x_begin':self.line1_x_begin, 
+        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'line1_x_begin':self.line1_x_begin,
                  'line1_y_begin':self.line1_y_begin, 'line1_x_end':self.line1_x_end, 'line1_y_end':self.line1_y_end,
-                 'line2_x_begin':self.line2_x_begin, 'line2_y_begin':self.line2_y_begin, 'line2_x_end':self.line2_x_end, 
+                 'line2_x_begin':self.line2_x_begin, 'line2_y_begin':self.line2_y_begin, 'line2_x_end':self.line2_x_end,
                  'line2_y_end':self.line2_y_end, 'template_x':self.template_x, 'template_y':self.template_y, 'template_line1_angle':self.template_line1_angle,
                  'template_line2_angle':self.template_line2_angle}
 
@@ -223,7 +223,7 @@ class PyCaliperParam:
         self.fit = PyFitParam(tool)
 
     def _get_json(self):
-        return {'shape':self.shape._get_json(), 'edge':self.edge._get_json(), 
+        return {'shape':self.shape._get_json(), 'edge':self.edge._get_json(),
                  'fit':self.fit._get_json()}
 
     def _load_json(self, json):

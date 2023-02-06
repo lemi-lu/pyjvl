@@ -40,4 +40,3 @@ def obj_to_pkl(obj, pkl_path):
 def obj_from_pkl(pkl_path):
     with open(pkl_path, 'rb') as fp:
         return pickle.load(fp)
-
