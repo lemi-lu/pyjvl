@@ -148,12 +148,12 @@ class BaseEval:
         save_class = cls._from_save_dict(save_dict)
         return save_class
 
-    def to_dist(self, save_dir):
-        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
-        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'))
-        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
+    def to_dist(self, save_dir, fields=['val', 'test']):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'), fields=fields)
+        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'), fields=fields)
+        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'), fields=fields)
         self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
-        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'), fields=fields)
 
     def show_dataset(self):        
         from IPython.display import display
@@ -533,21 +533,25 @@ class BaseEval:
         self._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, iou=iou, show_mAP=False)
         if fig is not None:
-            fig.save(save_dir)
+            img = fig.to_image()
+            with open(save_dir, 'wb') as f:
+                f.write(img)
 
     def sort_by(self, key, reverse=True):
-        self.session.view = self.session.view.sort_by(key, reverse=reverse)
+        if self.show:
+            self.session.view = self.session.view.sort_by(key, reverse=reverse)
 
     def _check(self, dltp_path, on_selelct=False):
-        if self.session.dataset is None:
-            raise ValueError("No dataset!")
+        if self.show:
+            if self.session.dataset is None:
+                raise ValueError("No dataset!")
+            if on_selelct:
+                if self.session.view is None:
+                    raise ValueError('No views are selected')
         if os.path.exists(dltp_path):
             os.remove(dltp_path)
-        if on_selelct:
-            if self.session.view is None:
-                raise ValueError('No views are selected')
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, fields=['val', 'test'], confidence=None, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
@@ -556,12 +560,10 @@ class BaseEval:
         if on_select:
             if not self.show:
                 raise ValueError('not show dataset!')
-            results = self._get_eval_result(self.session.view, iou, False)
             self.results = None
             iterators = self.session.view
         else:
-            self._eval('all', confidence=confidence, iou=iou, compute_map=False)
-            results = self.results
+            self._eval(fields, confidence=confidence, iou=iou, compute_map=False)
             iterators = self.dataset_view
         for sample in iterators:
             if_append = False
@@ -669,7 +671,7 @@ class SingleClassificationEval(BaseEval):
         pd_data.to_csv(save_dir)
         if self.dataset.infos.get_dist().keys() != 0:
             total_pd_data = self.get_total_result(fields=fields, confidence=confidence)
-            total_pd_data.to_csv(os.path.join(dir_path), 'total_tab.csv')
+            total_pd_data.to_csv(os.path.join(dir_path, 'total_tab.csv'))
 
     def show_confusion_matrix(self, fields=['test', 'val'], classes=None):
         '''
@@ -706,7 +708,9 @@ class SingleClassificationEval(BaseEval):
         self._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, show_mAP=False)
         if fig is not None:
-            fig.save(save_dir)
+            img = fig.to_image()
+            with open(save_dir, 'wb') as f:
+                f.write(img)
 
     def get_over_miss_result(self, fields=['test', 'val'], confidence=None):
         if 'OK' not in self.labelset and 'good' not in self.labelset:
@@ -755,7 +759,7 @@ class SingleClassificationEval(BaseEval):
         UI = SingleClassificationOverMissResultUI(self)
         return UI.show_over_miss_result()
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, fields=['val', 'test'], confidence=None, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         if confidence is None:
             confidence = self.get_confidence()
@@ -769,10 +773,20 @@ class SingleClassificationEval(BaseEval):
                 new_imgs.append(sample.filepath)
                 new_infos.append(info)
         else:
-            self._eval('all', confidence=confidence, iou=iou, compute_map=False)
+            self._eval(fields, confidence=confidence, iou=iou, compute_map=False)
             for sample in self.fiftyone_dataset:
                 if sample.eval is not None and not sample.eval:
                     info = self.dataset.infos[sample.index]
+                    info['labels'] = [info['labels'][0] + ':error']
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+                elif sample.eval is not None and sample.eval:
+                    info = self.dataset.infos[sample.index]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+                else:
+                    info = self.dataset.infos[sample.index]
+                    info['labels'] = [info['labels'][0] + ':unknow']
                     new_imgs.append(sample.filepath)
                     new_infos.append(info)
         new_dataset = self.dataset.__class__(new_imgs, new_infos)
@@ -793,11 +807,11 @@ class MultiClassificationEval(BaseEval):
                                            )
         return results
 
-    def to_dist(self, save_dir):
-        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
-        self.save_pr_curve(os.path.join(save_dir, 'part_table.csv'))
+    def to_dist(self, save_dir, fields=['val', 'test']):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'), fields=fields)
+        self.save_pr_curve(os.path.join(save_dir, 'part_table.csv'), fields=fields)
         self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
-        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'), fields=fields)
 
     def save_pr_curve(self, save_dir, fields=['test', 'val'], classes=None):
         self._make_dir_not_exist(save_dir)
@@ -816,7 +830,7 @@ class MultiClassificationEval(BaseEval):
     def show_over_miss_result(self):
         raise NotImplementedError
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, fields=['test', 'val'], confidence=None, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         if confidence is None:
             confidence = self.get_confidence()
@@ -844,6 +858,12 @@ class MultiClassificationEval(BaseEval):
                     if i not in ground_truth_info['labels']:
                         error = True
                 if error:
+                    info = self.dataset.infos[index]
+                    info['labels'] = [label + ':error' for label in info['labels']]
+                    img = self.dataset.imgs[index]
+                    new_imgs.append(img)
+                    new_infos.append(info)
+                else:
                     info = self.dataset.infos[index]
                     img = self.dataset.imgs[index]
                     new_imgs.append(img)
@@ -905,11 +925,11 @@ class SemanticSegmEval(BaseEval):
     def get_confidence(self):
         return None
 
-    def to_dist(self, save_dir):
-        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
-        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
+    def to_dist(self, save_dir, fields=['val', 'test']):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'), fields=fields)
+        self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'), fields=fields)
         self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
-        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'), fields=fields)
 
     def _get_eval_result(self, dataset_view, iou=0.5, compute_map=False):
         mask_targets = deepcopy(self.fiftyone_dataset.default_mask_targets)
@@ -1011,7 +1031,7 @@ class SemanticSegmEval(BaseEval):
     def show_pr_curve(self, fields='test', classes=None, iou=0.5, show_mAP=True, results=None):
         raise NotImplementedError
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, fields=['test', 'val'], confidence=None, iou=0.5, on_select=False):
         self._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
@@ -1027,6 +1047,11 @@ class SemanticSegmEval(BaseEval):
                 if not hasattr(sample, 'iou'):
                     continue
                 if sample.iou is not None and sample.iou <= iou:
+                    info = self.dataset.infos[sample.index]
+                    info['labels'] = [label + ':error' for label in info['labels']]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+                elif sample.iou is not None and sample.iou > iou:
                     info = self.dataset.infos[sample.index]
                     new_imgs.append(sample.filepath)
                     new_infos.append(info)
@@ -1073,12 +1098,12 @@ class AnomalyEval:
         save_class.confidence_high = save_dict['confidence_high']
         return save_class
     
-    def to_dist(self, save_dir):
-        self.save_table_result(os.path.join(save_dir, 'part_table.csv'))
-        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'))
+    def to_dist(self, save_dir, fields=['val', 'test']):
+        self.save_table_result(os.path.join(save_dir, 'part_table.csv'), fields=fields)
+        self.save_pr_curve(os.path.join(save_dir, 'pr_curve.png'), fields=fields)
         self.save_confusion_matrix(os.path.join(save_dir, 'confusion_matrix.png'))
         self.to_pkl(os.path.join(save_dir, 'evaluate.pkl'))
-        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'))
+        self.export_error_to_dltp(os.path.join(save_dir, 'error.dltp'), fields=fields)
 
     def get_confidence(self):
         return self.detection_eval.get_confidence()
@@ -1115,7 +1140,7 @@ class AnomalyEval:
         display(pd_data_detection)
         display(total_result)
 
-    def export_error_to_dltp(self, dltp_path, confidence=None, iou=0.5, on_select=False):
+    def export_error_to_dltp(self, dltp_path, fields=['test', 'val'], confidence=None, iou=0.5, on_select=False):
         self.segment_eval._check(dltp_path, on_select)
         new_imgs = []
         new_infos = []
@@ -1131,6 +1156,11 @@ class AnomalyEval:
                 true = sample.is_ground_truth_background
                 conf = sample.conf
                 if true and conf>self.confidence_low or not true and conf<self.confidence_high: 
+                    info = self.segment_eval.dataset.infos[sample.index]
+                    info['labels'] = [label + ':error' for label in info['labels']]
+                    new_imgs.append(sample.filepath)
+                    new_infos.append(info)
+                else:
                     info = self.segment_eval.dataset.infos[sample.index]
                     new_imgs.append(sample.filepath)
                     new_infos.append(info)
@@ -1148,12 +1178,13 @@ class AnomalyEval:
         self.detection_eval._make_dir_not_exist(save_dir)
         fig = self.show_pr_curve(fields=fields, classes=classes, show_mAP=False)
         if fig is not None:
-            fig.save(save_dir)
+            img = fig.to_image()
+            with open(save_dir, 'wb') as f:
+                f.write(img)
 
     def save_confusion_matrix(self, save_dir):
         self.detection_eval._make_dir_not_exist(save_dir)
         UI = AnomalyConfusionUI(self)
-        weight = UI.get_weight()
         fig = UI.get_fig(x=UI.split_selector.value, y=UI.slider.value)
         img = fig.to_image('png')
         with open(save_dir, 'wb') as f:

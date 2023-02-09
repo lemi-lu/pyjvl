@@ -2,18 +2,11 @@
 Copyright (C) 2022 JABIL
 
 '''
-import cv2
 from copy import deepcopy
-import matplotlib.pyplot as plt
-import random
-import numpy as np
-import torch
 from torch import nn
 import torch.nn.functional as F
 from torch.utils.data import BatchSampler, RandomSampler, SequentialSampler
-from enum import Enum
-from types import FunctionType
-from typing import Optional, Callable, Any, Tuple, Union, Mapping, Sequence, List, Dict
+from typing import Any, List, Dict
 from pytorch_lightning.loops import FitLoop
 from torch.utils.data import DataLoader
 from pyjvl.core.data import DatasetInfo, ObjDetectionLabelInfoList, AnomalyLabelInfoList
@@ -21,12 +14,13 @@ from pyjvl.core.model import GeneralModel
 from pyjvl.core.utilities import *
 from pyjvl.core.registry import Registry
 from .backbones import ANOMALY_FEATURE_BACKBONES
+from tqdm import auto
 
 
 def _dump_features(features, prefix):
     ok_shape = tuple(features['ok'].shape)
     ng_shape = tuple(features['ng'].shape)
-    mem_size = ((ok_shape[0] * ok_shape[1] + ng_shape[0] * ng_shape[1]) * 4)/(1024**3)
+    mem_size = ((ok_shape[0] * ok_shape[1] + ng_shape[0] * ng_shape[1]) * 4) / (1024 ** 3)
     print(f'{prefix} features: good {ok_shape}, bad {ng_shape} mem_size: {mem_size} Gb')
 
 
@@ -35,7 +29,7 @@ def _show_features_and_diffs(features, diffs, max_cnt=1000000):
     sample_err = diffs['ok']
     fv_complexity = torch.sum(features['ok'], dim=1)
     if sample_err.shape[0] >= max_cnt:
-        sample_idxs = np.random.randint(0, sample_err.shape[0]-1, max_cnt)
+        sample_idxs = np.random.randint(0, sample_err.shape[0] - 1, max_cnt)
         sample_err = sample_err[sample_idxs]
         fv_complexity = fv_complexity[sample_idxs]
 
@@ -46,7 +40,7 @@ def _show_features_and_diffs(features, diffs, max_cnt=1000000):
         sample_err = diffs['ng']
         fv_complexity = torch.sum(features['ng'], dim=1)
         if sample_err.shape[0] >= max_cnt:
-            sample_idxs = np.random.randint(0, sample_err.shape[0]-1, max_cnt)
+            sample_idxs = np.random.randint(0, sample_err.shape[0] - 1, max_cnt)
             sample_err = sample_err[sample_idxs]
             fv_complexity = fv_complexity[sample_idxs]
 
@@ -60,7 +54,7 @@ def _show_fv_hist(fv, prefix, seed=1234, max_cnt=100000):
     fig, axes = plt.subplots(ncols=6, nrows=1, figsize=(16, 2))
     sample_fv = fv
     if sample_fv.shape[0] >= max_cnt:
-        sample_fv = sample_fv[np.random.randint(0, sample_fv.shape[0]-1, max_cnt)]
+        sample_fv = sample_fv[np.random.randint(0, sample_fv.shape[0] - 1, max_cnt)]
 
     sample_ch = np.random.choice(sample_fv.shape[1], 6, replace=False)
     for i, ax in enumerate(axes):
@@ -88,6 +82,7 @@ class UFAD(GeneralModel):
                  early_stop_patience_steps: int = 4000,
                  min_score_ok_percent: float = 99.8,
                  train_data_resampling_ratio: float = 1.0,
+                 show=True,
                  **kwargs) -> None:
         '''
         backbone (str): timm backbone, see UFAD.available_backbones()
@@ -115,16 +110,17 @@ class UFAD(GeneralModel):
             'early_stop_patience_steps': early_stop_patience_steps,
             'min_score_ok_percent': min_score_ok_percent,
             'train_data_resampling_ratio': train_data_resampling_ratio
-            })
+        })
 
         super().__init__()
+        self.show = show
         self.build_model()
 
     def build_model(self):
         p = self.hparams
         self.feature_extractor = self.get_backbone_from_registry(p.backbone)(pretrained=p.pretrained,
-                                                   in_chans=p.data_info.img_channel,
-                                                   out_indices=p.backbone_out_indices)
+                                                                             in_chans=p.data_info.img_channel,
+                                                                             out_indices=p.backbone_out_indices)
         self.feature_channels = sum(self.feature_extractor.feature_info.channels())
         self.register_buffer('feature_mean', torch.zeros(self.feature_channels))
         self.register_buffer('feature_std', torch.zeros(self.feature_channels))
@@ -147,7 +143,7 @@ class UFAD(GeneralModel):
                 resized_multi_layer_features = [feature]
                 for _feature in multi_layer_features[1:]:
                     _feature = F.interpolate(_feature, size=(h, w),
-                            mode='bilinear', align_corners=False)
+                                             mode='bilinear', align_corners=False)
                     resized_multi_layer_features.append(_feature)
                 feature = torch.cat(resized_multi_layer_features, dim=1)
             return feature
@@ -180,7 +176,7 @@ class UFAD(GeneralModel):
         with torch.no_grad():
             total_cnt = int(self.hparams.train_data_resampling_ratio * len(dataloader))
             dl_iter = iter(dataloader)
-            for _ in trange(total_cnt, desc=f'{prefix} Extract Features:'):
+            for _ in auto.tqdm(range(total_cnt), desc=f'{prefix} Extract Features:'):
                 try:
                     batch_img, batch_target = next(dl_iter)
                 except StopIteration:
@@ -195,7 +191,7 @@ class UFAD(GeneralModel):
                     print(f'{prefix} batch of image shape: {tuple(batch_img.shape)}')
                     print(f'{prefix} batch of feature shape: {tuple(batch_feature.shape)}')
                 batch_feature = batch_feature.cpu()
-                batch_feature = batch_feature.permute(0,2,3,1)
+                batch_feature = batch_feature.permute(0, 2, 3, 1)
                 ok_feature, ng_feature = self._feature_mapping(batch_feature, batch_target, img_shape)
                 ok_ori_features.append(ok_feature)
                 ng_ori_features.append(ng_feature)
@@ -215,7 +211,8 @@ class UFAD(GeneralModel):
             print('feature_std[:8]:', self.feature_std[:8])
         ok_norm_features = self._norm_feature(ori_features['ok'])
         ng_norm_features = self._norm_feature(ori_features['ng'])
-        _show_fv_hist(ori_features['ok'], 'Origin')
+        if self.show:
+            _show_fv_hist(ori_features['ok'], 'Origin')
         features = {'ok': ok_norm_features, 'ng': ng_norm_features}
         _dump_features(features, prefix)
         return features
@@ -225,7 +222,6 @@ class UFAD(GeneralModel):
 
         train_dl = self.trainer.datamodule.train_dataloader()
         train_features = self.extract_norm_features(train_dl, 'Train')
-
         self.feature_reconstructer.fit(opt_reconstructer,
                                        self.device,
                                        train_features,
@@ -233,12 +229,11 @@ class UFAD(GeneralModel):
                                        self.hparams.batch_size,
                                        self.hparams.noise_std,
                                        self.hparams.early_stop_patience_steps)
-
         train_diffs = self.feature_reconstructer.compute_diffs(train_features,
                                                                self.device,
                                                                self.hparams.batch_size)
-        _show_features_and_diffs(train_features, train_diffs)
-
+        if self.show:
+            _show_features_and_diffs(train_features, train_diffs)
         self.feature_diffpredictor.fit(opt_diffpredictor,
                                        self.device,
                                        train_features, train_diffs,
@@ -253,7 +248,8 @@ class UFAD(GeneralModel):
                                                                 self.hparams.batch_size)
         self.min_score[0] = np.percentile(train_pdiffs['ok'].abs(), self.hparams.min_score_ok_percent)
         print(f'Max ok score ({self.hparams.min_score_ok_percent} %): {self.min_score}')
-        _show_features_and_diffs(train_features, train_pdiffs)
+        if self.show:
+            _show_features_and_diffs(train_features, train_pdiffs)
 
     def forward(self, batch_img):
         batch_feature = self.extract_ori_feature(batch_img)
@@ -261,7 +257,7 @@ class UFAD(GeneralModel):
         return amap
 
     def forward_with_feature(self, batch_feature):
-        batch_feature = batch_feature.permute(0,2,3,1)
+        batch_feature = batch_feature.permute(0, 2, 3, 1)
         n, h, w, c = batch_feature.shape
         batch_feature = batch_feature.reshape(-1, c)
         batch_feature = self._norm_feature(batch_feature)
@@ -278,9 +274,9 @@ class UFAD(GeneralModel):
         from torch import optim
         optimizer_fn = self.get_optimizer_from_registry(self.hparams.optimizer.lower())
         opt_reconstructer = optimizer_fn(self.feature_reconstructer.parameters(),
-                lr=self.hparams.learning_rate)
+                                         lr=self.hparams.learning_rate)
         opt_diffpredictor = optimizer_fn(self.feature_diffpredictor.parameters(),
-                lr=self.hparams.learning_rate)
+                                         lr=self.hparams.learning_rate)
         self.trainer.fit_loop = _CustomFitLoop()
         return opt_reconstructer, opt_diffpredictor
 
@@ -290,8 +286,8 @@ class UFAD(GeneralModel):
         return amap
 
     def predict(self, x, image_sizes=None, rle_tfm=None,
-            score_thresh=0.05, area_thresh=0,
-            border_coef=1.618, border_ratio=0.05, to_objdet_info=False):
+                score_thresh=0.05, area_thresh=0,
+                border_coef=1.618, border_ratio=0.05, to_objdet_info=False):
         '''
         x (torch.tensor (n, c, h, w)): input image
 
@@ -309,15 +305,14 @@ class UFAD(GeneralModel):
         x = x.to(self.device)
         input_size = x.shape[-2:]
         amap = self.forward(x).cpu().numpy()
-        infos = None
         if to_objdet_info:
             infos = UFAD.box_post_process(amap, score_thresh=score_thresh, area_thresh=area_thresh,
-                    input_size=input_size, image_sizes=image_sizes, box_tfm=rle_tfm,
-                    border_coef=border_coef, border_ratio=border_ratio)
+                                          input_size=input_size, image_sizes=image_sizes, box_tfm=rle_tfm,
+                                          border_coef=border_coef, border_ratio=border_ratio)
         else:
             infos = UFAD.rle_post_process(amap, score_thresh=score_thresh, area_thresh=area_thresh,
-                    input_size=input_size, image_sizes=image_sizes, rle_tfm=rle_tfm,
-                    border_coef=border_coef, border_ratio=border_ratio)
+                                          input_size=input_size, image_sizes=image_sizes, rle_tfm=rle_tfm,
+                                          border_coef=border_coef, border_ratio=border_ratio)
         return infos
 
     @classmethod
@@ -337,8 +332,8 @@ class UFAD(GeneralModel):
 
     @classmethod
     def box_post_process(cls, amap, input_size, image_sizes=None, box_tfm=None,
-            score_thresh=0.05, area_thresh=0,
-            border_coef=1.618, border_ratio=0.05):
+                         score_thresh=0.05, area_thresh=0,
+                         border_coef=1.618, border_ratio=0.05):
         '''
         amap (numpy.ndarray NxHxW): model outputs
         input_size (Tuple[int, int]]): (H, W)
@@ -394,8 +389,8 @@ class UFAD(GeneralModel):
 
     @classmethod
     def rle_post_process(cls, amap, input_size, image_sizes=None, rle_tfm=None,
-            score_thresh=0.05, area_thresh=0,
-            border_coef=1.618, border_ratio=0.05):
+                         score_thresh=0.05, area_thresh=0,
+                         border_coef=1.618, border_ratio=0.05):
         '''
         amap (numpy.ndarray NxHxW): model outputs
         input_size (Tuple[int, int]]): (H, W)
@@ -451,14 +446,14 @@ class UFAD(GeneralModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in tqdm(dataloader):
+        for images, infos in auto.tqdm(dataloader):
             images = images.to(self.device)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs
         return outputs
 
     def predict_dataset(self, dataset, bs=1, num_workers=0, rle_tfm=None,
-            score_thresh=0.05, border_coef=1.618, border_ratio=0.05):
+                        score_thresh=0.05, border_coef=1.618, border_ratio=0.05, area_thresh=0):
         '''
         dataset (AnomalyDataset)
         rle_tfm (Callable): eg:
@@ -478,7 +473,9 @@ class UFAD(GeneralModel):
             info.split_type = "val"
         dm = tmp_dataset.to_data_module(bs, num_workers=num_workers)
         predict_outputs = self._predict_dataloader(dm.val_dataloader(), rle_tfm=rle_tfm,
-                score_thresh=score_thresh, border_coef=border_coef, border_ratio=border_ratio)
+                                                   score_thresh=score_thresh, border_coef=border_coef,
+                                                   border_ratio=border_ratio,
+                                                   area_thresh=area_thresh)
         for i in range(len(dataset.infos)):
             info = dataset.infos[i]
             pred_info = predict_outputs[i]
@@ -504,27 +501,27 @@ class _CustomFitLoop(FitLoop):
 class FeatureReconstructer(nn.Module):
     def __init__(self, in_channels, dropout_rate=0.2):
         super().__init__()
-        self.net = nn.Sequential(nn.Linear(in_channels, in_channels//2),
-                                 nn.BatchNorm1d(in_channels//2),
+        self.net = nn.Sequential(nn.Linear(in_channels, in_channels // 2),
+                                 nn.BatchNorm1d(in_channels // 2),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//2, in_channels//4),
-                                 nn.BatchNorm1d(in_channels//4),
+                                 nn.Linear(in_channels // 2, in_channels // 4),
+                                 nn.BatchNorm1d(in_channels // 4),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//4, in_channels//8),
-                                 nn.BatchNorm1d(in_channels//8),
+                                 nn.Linear(in_channels // 4, in_channels // 8),
+                                 nn.BatchNorm1d(in_channels // 8),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//8, in_channels//4),
-                                 nn.BatchNorm1d(in_channels//4),
+                                 nn.Linear(in_channels // 8, in_channels // 4),
+                                 nn.BatchNorm1d(in_channels // 4),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//4, in_channels//2),
-                                 nn.BatchNorm1d(in_channels//2),
+                                 nn.Linear(in_channels // 4, in_channels // 2),
+                                 nn.BatchNorm1d(in_channels // 2),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//2, in_channels),
+                                 nn.Linear(in_channels // 2, in_channels),
                                  nn.Tanh())
         self.loss_function = nn.MSELoss()
 
@@ -549,7 +546,7 @@ class FeatureReconstructer(nn.Module):
                 sampler = BatchSampler(SequentialSampler(_features), batch_size, False)
                 diffs = []
                 with torch.no_grad():
-                    for idxs in tqdm(sampler, leave=False):
+                    for idxs in auto.tqdm(sampler, leave=False):
                         batch_feature = _features[idxs]
                         diff = self.compute_diff(batch_feature.to(device)).cpu()
                         diffs.append(diff)
@@ -562,38 +559,38 @@ class FeatureReconstructer(nn.Module):
     def fit(self, optimizer, device, train_features, max_steps, batch_size, noise_std,
             early_stop_patience_steps):
         train_batch_sampler = BatchSampler(RandomSampler(train_features['ok']),
-                batch_size, drop_last=True)
-
-        t_bar = trange(max_steps, nrows=1, desc='FeatureReconstructer')
+                                           batch_size, drop_last=True)
         early_stop = _EarlyStop(early_stop_patience_steps)
-        for i in t_bar:
-            idxs = next(iter(train_batch_sampler))
-            batch_feature = train_features['ok'][idxs].to(device)
-            feature_noise = torch.randn_like(batch_feature)
-            feature_noise.mul_(noise_std)
-            batch_feature.add_(feature_noise)
-            batch_feature.clamp_(-1.0, 1.0)
-            optimizer.zero_grad()
-            loss = self.compute_loss(batch_feature)
-            loss.backward()
-            optimizer.step()
-            smooth_loss, need_stop = early_stop.update(loss)
-            t_bar.set_postfix_str(f'train_loss: {smooth_loss:.6f}')
-            if need_stop:
-                break
+        with auto.tqdm(range(max_steps), desc='FeatureReconstructer') as t_bar:
+            for _ in t_bar:
+                idxs = next(iter(train_batch_sampler))
+                batch_feature = train_features['ok'][idxs].to(device)
+                feature_noise = torch.randn_like(batch_feature)
+                feature_noise.mul_(noise_std)
+                batch_feature.add_(feature_noise)
+                batch_feature.clamp_(-1.0, 1.0)
+                optimizer.zero_grad()
+                loss = self.compute_loss(batch_feature)
+                loss.backward()
+                optimizer.step()
+                smooth_loss, need_stop = early_stop.update(loss)
+                t_bar.set_postfix_str(f'train_loss: {smooth_loss:.6f}')
+                t_bar.update()
+                if need_stop:
+                    break
 
 
 class FeatureDiffPredictor(nn.Module):
     def __init__(self, in_channels, dropout_rate=0.2):
         super().__init__()
-        self.net = nn.Sequential(nn.Linear(in_channels, in_channels//16),
-                                 nn.BatchNorm1d(in_channels//16),
+        self.net = nn.Sequential(nn.Linear(in_channels, in_channels // 16),
+                                 nn.BatchNorm1d(in_channels // 16),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//16, in_channels//32),
+                                 nn.Linear(in_channels // 16, in_channels // 32),
                                  nn.ReLU(),
                                  nn.Dropout(dropout_rate),
-                                 nn.Linear(in_channels//32, 1),
+                                 nn.Linear(in_channels // 32, 1),
                                  nn.ReLU())
         self.loss_function = nn.L1Loss()
 
@@ -621,7 +618,7 @@ class FeatureDiffPredictor(nn.Module):
                 sampler = BatchSampler(SequentialSampler(_features), batch_size, False)
                 pdiffs = []
                 with torch.no_grad():
-                    for idxs in tqdm(sampler, leave=False):
+                    for idxs in auto.tqdm(sampler, leave=False):
                         batch_feature = _features[idxs]
                         batch_diff = diffs[key][idxs]
                         diff = self.compute_diff(batch_feature.to(device), batch_diff.to(device)).cpu()
@@ -635,27 +632,29 @@ class FeatureDiffPredictor(nn.Module):
     def fit(self, optimizer, device, train_features, train_diffs,
             max_steps, batch_size, noise_std, early_stop_patience_steps):
         train_ok_batch_sampler = BatchSampler(RandomSampler(train_features['ok']),
-                batch_size, drop_last=True)
+                                              batch_size, drop_last=True)
 
-        t_bar = trange(max_steps, nrows=1, desc='FeatureDiffPredictor')
+
         early_stop = _EarlyStop(early_stop_patience_steps)
-        for i in t_bar:
-            ok_idxs = next(iter(train_ok_batch_sampler))
-            batch_ok_feature = train_features['ok'][ok_idxs].to(device)
-            batch_ok_diff = train_diffs['ok'][ok_idxs].to(device)
-            batch_feature = batch_ok_feature
-            batch_diff = batch_ok_diff
-            feature_noise = torch.randn_like(batch_feature) * noise_std
-            batch_feature = batch_feature + feature_noise
-            batch_feature.clamp_(-1.0, 1.0)
-            optimizer.zero_grad()
-            loss = self.compute_loss(batch_feature, batch_diff)
-            loss.backward()
-            optimizer.step()
-            smooth_loss, need_stop = early_stop.update(loss)
-            t_bar.set_postfix_str(f'train_loss: {smooth_loss:.6f}')
-            if need_stop:
-                break
+        with auto.tqdm(range(max_steps), desc='FeatureDiffPredictor') as t_bar:
+            for _ in t_bar:
+                ok_idxs = next(iter(train_ok_batch_sampler))
+                batch_ok_feature = train_features['ok'][ok_idxs].to(device)
+                batch_ok_diff = train_diffs['ok'][ok_idxs].to(device)
+                batch_feature = batch_ok_feature
+                batch_diff = batch_ok_diff
+                feature_noise = torch.randn_like(batch_feature) * noise_std
+                batch_feature = batch_feature + feature_noise
+                batch_feature.clamp_(-1.0, 1.0)
+                optimizer.zero_grad()
+                loss = self.compute_loss(batch_feature, batch_diff)
+                loss.backward()
+                optimizer.step()
+                smooth_loss, need_stop = early_stop.update(loss)
+                t_bar.set_postfix_str(f'train_loss: {smooth_loss:.6f}')
+                t_bar.update()
+                if need_stop:
+                    break
 
 
 class _EarlyStop:

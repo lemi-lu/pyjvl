@@ -1,11 +1,6 @@
-import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import numpy as np
-from pyjvl.core.model import GeneralModel
 from pyjvl.core.utilities import *
-from pyjvl.core.registry import Registry
-from .backbones import ANOMALY_FEATURE_BACKBONES
 
 
 class MLPLike:
