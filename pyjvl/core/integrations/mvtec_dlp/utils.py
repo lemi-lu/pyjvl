@@ -295,7 +295,10 @@ class SqliteDltpParsing:
                     imgs.append(img_path.split('file:///')[-1])
                 else:  # save image method is relative path to the project folder
                     img_path = img_path.replace('\\', '/')
-                    imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
+                    if image_base_path.startswith('file'):
+                        imgs.append(os.path.join(image_base_path.split('file:///')[-1], img_path))
+                    else:
+                        imgs.append(os.path.abspath(os.path.join(self.database_filename.parent, image_base_path, img_path)))
         else:  # no image base path which means all images are stored with their absolute paths
             for img_path in db_data['images']['url']:
                 img_path = img_path.replace('\\', '/')
@@ -1216,7 +1219,7 @@ class SqliteDltpGenerator:
             try:
                 common_path = os.path.commonpath(imgs)
                 images_url = [str(img_path.relative_to(common_path)).replace('\\', '/') for img_path in imgs]
-                image_base_path = common_path
+                image_base_path = common_path.replace('\\', '/')
             except ValueError:
                 images_url = [str(img_path).replace('\\', '/') for img_path in imgs]
                 image_base_path = './'
