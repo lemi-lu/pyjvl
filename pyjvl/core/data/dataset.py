@@ -537,7 +537,8 @@ class BaseDataset:
 
         db_data = SqliteDltpParsing(path).obj_from_dltp()
         method = db_data['project']['method'][0]
-        if cls.__name__ == 'ClassificationDataset' and (NAME_MATCH[method] in ['ClassificationDataset', 'AnomalyDataset']):
+        if cls.__name__ == 'ClassificationDataset' and (
+                NAME_MATCH[method] in ['ClassificationDataset', 'AnomalyDataset']):
             imgs, infos = SqliteDltpParsing(path).to_dataset(db_data)
             new_dataset = cls(imgs, infos)
         elif NAME_MATCH[method] == cls.__name__:
@@ -917,7 +918,6 @@ class ObjDetectionDataset(BaseDataset):
             tfm = [tfm]
 
         info = item['info']
-        origin_info_keys = info.keys()
 
         info_fields = [k for k in info.keys() if k != 'boxes']
 
@@ -954,7 +954,31 @@ class ObjDetectionOrientedDataset(BaseDataset):
     infos_class = ObjDetectionOrientedLabelInfoList
 
     def _do_albumentations_tfm(self, item, tfm):
-        raise NotImplementedError
+        import albumentations as A
+        if isinstance(tfm, A.Compose):
+            tfm = tfm.transforms
+        else:
+            tfm = [tfm]
+
+        info = item['info']
+
+        # do tfm
+        keypoints = rot_boxes_to_kps(info['rot_boxes'])
+        tfm = A.Compose(tfm, keypoint_params=A.KeypointParams(format='xy', remove_invisible=False))
+        result = tfm(image=item['img'], keypoints=keypoints)
+        kpoint = result['keypoints']
+        rot_boxes = kps_to_rot_boxes(kpoint, result['image'].shape)
+        new_labels = []
+        new_rot_boxes = []
+        for rot_box, label in zip(rot_boxes, info['labels']):
+            if rot_box is not None:
+                new_rot_boxes.append(rot_box)
+                new_labels.append(label)
+        info['rot_boxes'] = new_rot_boxes
+        info['labels'] = new_labels
+        item['img'] = result['image']
+        item['info'] = info
+        return item
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
         return ObjDetectionOrientedEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata,

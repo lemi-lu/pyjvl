@@ -34,7 +34,7 @@ def scale_to_real(box, img_shape):
             return (np.array([real_w, real_h, real_w, real_h]) * box).tolist()
         else:
             return (np.array([real_w, real_h, real_w, real_h, 1]) * box).tolist()
-    elif type(box[0]).__module__ == 'torch' and box[0].dim()==0:
+    elif type(box[0]).__module__ == 'torch' and box[0].dim() == 0:
         if len(box) == 4:
             return (torch.Tensor([real_w, real_h, real_w, real_h]) * box).tolist()
         else:
@@ -52,7 +52,7 @@ def scale_to_real(box, img_shape):
                 new_point = point * np.array([real_w, real_h])
                 new_polygon.append(new_point)
             new_polygon = np.array(new_polygon)
-        elif type(polygon[0]).__module__ == 'torch' and polygon[0].dim()==1:
+        elif type(polygon[0]).__module__ == 'torch' and polygon[0].dim() == 1:
             new_polygon = []
             for point in polygon:
                 new_point = point * torch.tensor([real_w, real_h])
@@ -61,6 +61,7 @@ def scale_to_real(box, img_shape):
         else:
             raise ValueError('Unknown data type')
         return new_polygon
+
 
 def real_to_scale(box, img_shape):
     '''
@@ -114,6 +115,7 @@ def rot_box_to_polygon(rot_box, flag=True):
         polygon = polygon[:3] + direct_points + polygon[3:]
     return polygon
 
+
 def rot_box_to_ltrb(rot_box):
     polygon = []
     center = np.array([rot_box[0], rot_box[1]])
@@ -137,6 +139,7 @@ def rot_box_to_ltrb(rot_box):
     rb = np.max(new_point_list, axis=0)
     return list(lt) + list(rb)
 
+
 def polygon_to_rot_box(polygon):
     '''
     transform polygon to rot_box
@@ -145,7 +148,7 @@ def polygon_to_rot_box(polygon):
 
 
 def rot_box_to_kps(rot_box):
-    x,y,w,h,r = rot_box
+    x, y, w, h, r = rot_box
     rad = math.radians(r)
     p1x = x + 0.5 * w * math.cos(rad)
     p1y = y - 0.5 * w * math.sin(rad)
@@ -158,7 +161,7 @@ def rot_box_to_kps(rot_box):
 
 
 def kps_to_rot_box(kps):
-    x,y = kps[0]
+    x, y = kps[0]
     p1x, p1y = kps[1]
     w = 2 * math.dist(kps[0], kps[1])
     h = 2 * math.dist(kps[0], kps[2])
@@ -185,7 +188,7 @@ def kps_to_rot_boxes(kps, image_shape):
     img_h, img_w = image_shape[:2]
     for _kps in kps:
         rot_box = kps_to_rot_box(_kps)
-        x,y = rot_box[:2]
+        x, y = rot_box[:2]
         if x < 0 or y < 0 or x >= img_w or y >= img_h:
             rot_box = None
         rot_boxes.append(rot_box)
@@ -249,6 +252,7 @@ def xywh_to_ltrb(box):
     b = box[1] + box[3] / 2
     return [l, t, r, b]
 
+
 def calc_box_iou(box1, box2):
     x1, y1, x2, y2 = box1[0], box1[1], box1[2], box1[3]
     a1, b1, a2, b2 = box2[0], box2[1], box2[2], box2[3]
@@ -267,6 +271,7 @@ def calc_box_iou(box1, box2):
         iou = inter / union
     return iou
 
+
 def calc_rot_box_iou(rot_box1, rot_box2):
     area1 = rot_box1[2] * rot_box1[3]
     area2 = rot_box2[2] * rot_box2[3]
@@ -279,5 +284,5 @@ def calc_rot_box_iou(rot_box1, rot_box2):
         int_area = cv2.contourArea(order_pts)
         iou = int_area * 1.0 / (area1 + area2 - int_area + 1e-12)
     else:
-        iou=0
+        iou = 0
     return iou

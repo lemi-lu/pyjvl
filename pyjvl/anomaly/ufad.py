@@ -375,7 +375,7 @@ class UFAD(GeneralModel):
                     continue
                 box = box_scale(box, w_scale_ratio, h_scale_ratio)
                 if box_tfm is not None:
-                    box = box_tfm(box, image_size)
+                    box = box_tfm(box, input_size, image_size)
                 else:
                     _h_scale_ratio = image_size[0] / input_size[0]
                     _w_scale_ratio = image_size[1] / input_size[1]
@@ -432,7 +432,7 @@ class UFAD(GeneralModel):
                 if len(rle) > 0:
                     rle = rle_scale(rle, w_scale_ratio, h_scale_ratio)
                     if rle_tfm is not None:
-                        rle = rle_tfm(rle, image_size)
+                        rle = rle_tfm(rle, input_size, image_size)
                     else:
                         _h_scale_ratio = image_size[0] / input_size[0]
                         _w_scale_ratio = image_size[1] / input_size[1]
