@@ -23,12 +23,14 @@ def _get_collate_fn_with_tfm(tfm):
         img_b, info_b = _collate_fn_without_tfm(batch)
         img_b, info_b = tfm(img_b, info_b)
         return img_b, info_b
+
     return _collate_fn_without_tfm if tfm is None else _collate_fn_with_tfm
 
 
 class DefaultDataModule(pl.LightningDataModule):
     '''
     '''
+
     def __init__(self, dataset,
                  bs=8,
                  num_workers=4,
@@ -45,8 +47,10 @@ class DefaultDataModule(pl.LightningDataModule):
         self.num_workers = num_workers
         self.train_collate_fn = _get_collate_fn_with_tfm(train_batch_tfm)
         self.val_collate_fn = _get_collate_fn_with_tfm(val_batch_tfm)
+        import platform
+        if num_workers >= 2 and 'persistent_workers' not in kwargs and 'Windows' in platform.platform():
+            kwargs['persistent_workers'] = True
         self._kwargs = kwargs
-
         self.dataset.update_infos_image_size()
         self.train_dataset = self.dataset.filter_by_split_type('train')
         self.val_dataset = self.dataset.filter_by_split_type('val')
@@ -64,28 +68,28 @@ class DefaultDataModule(pl.LightningDataModule):
             return DataLoader(self.train_dataset,
                               batch_size=self.bs,
                               shuffle=True,
-                              num_workers = self.num_workers,
-                              collate_fn = self.train_collate_fn,
-                              drop_last = True, **self._kwargs)
+                              num_workers=self.num_workers,
+                              collate_fn=self.train_collate_fn,
+                              drop_last=True, **self._kwargs)
         else:
             return DataLoader(self.train_dataset,
-                              batch_sampler = self.train_batch_sampler,
-                              num_workers = self.num_workers,
-                              collate_fn = self.train_collate_fn,
+                              batch_sampler=self.train_batch_sampler,
+                              num_workers=self.num_workers,
+                              collate_fn=self.train_collate_fn,
                               **self._kwargs)
 
     def val_dataloader(self):
         return DataLoader(self.val_dataset,
                           batch_size=self.bs,
                           shuffle=False,
-                          num_workers = self.num_workers,
-                          collate_fn = self.val_collate_fn,
-                          drop_last = False, **self._kwargs)
+                          num_workers=self.num_workers,
+                          collate_fn=self.val_collate_fn,
+                          drop_last=False, **self._kwargs)
 
     def test_dataloader(self):
         return DataLoader(self.test_dataset,
                           batch_size=self.bs,
                           shuffle=False,
-                          num_workers = self.num_workers,
-                          collate_fn = self.val_collate_fn,
-                          drop_last = False, **self._kwargs)
+                          num_workers=self.num_workers,
+                          collate_fn=self.val_collate_fn,
+                          drop_last=False, **self._kwargs)
