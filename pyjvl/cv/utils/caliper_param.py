@@ -5,8 +5,9 @@ Copyright (C) 2022 JABIL
 
 import json
 
+__all__ = ['PyPointParam', 'PyLineParam', 'PyCircleParam', 'PyPointResult', 'PyLineResult', 'PyCircleResult',
+           'PyCaliperParam', 'PyCounterParam', 'PyCounterResult']
 
-__all__ = ['PyPointParam', 'PyLineParam', 'PyCircleParam', 'PyPointResult', 'PyLineResult', 'PyCircleResult', 'PyCaliperParam', 'PyCounterParam', 'PyCounterResult']
 
 class PyEdgeParam:
     def __init__(self, tool):
@@ -20,14 +21,14 @@ class PyEdgeParam:
         self._init = False
 
     def _get_json(self):
-        return {'sigma':self.sigma, 'threshold':self.threshold, 'select':self.select,
-                'transition':self.transition, 'interpolation':self.interpolation}
+        return {'sigma': self.sigma, 'threshold': self.threshold, 'select': self.select,
+                'transition': self.transition, 'interpolation': self.interpolation}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         return f'sigma:{self.sigma:.2f}, threshold:{int(self.threshold)}, select:{self.select}, transition:{self.transition}, interpolation:{self.interpolation}'
@@ -35,7 +36,7 @@ class PyEdgeParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not self._init and self._tool._set:
-            self._tool._update_edge(event={'name':'set','key':key, 'value': value})
+            self._tool._update_edge(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyFitParam:
@@ -48,14 +49,14 @@ class PyFitParam:
         self._init = False
 
     def _get_json(self):
-        return {'min_score':self.min_score, 'distance_threshold':self.distance_threshold,
-                 'max_num_iterations':self.max_num_iterations}
+        return {'min_score': self.min_score, 'distance_threshold': self.distance_threshold,
+                'max_num_iterations': self.max_num_iterations}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         return f'min score:{self.min_score:.2f}, distance_threshold:{self.distance_threshold:.1f}, max_num_iterations:{int(self.max_num_iterations)}'
@@ -63,7 +64,7 @@ class PyFitParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not self._init and self._tool._set:
-            self._tool._update_fit(event={'name':'set','key':key, 'value': value})
+            self._tool._update_fit(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyPointShapeParam:
@@ -72,19 +73,19 @@ class PyPointShapeParam:
         self._init = True
         self.length1 = 15
         self.length2 = 5
-        self.x = None
-        self.y = None
-        self.angle = None
+        self.x = 0
+        self.y = 0
+        self.angle = 0
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'x':self.x, 'y':self.y, 'angle':self.angle}
+        return {'length1': self.length1, 'length2': self.length2, 'x': self.x, 'y': self.y, 'angle': self.angle}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         if self.x is None:
@@ -95,7 +96,7 @@ class PyPointShapeParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not self._init and self._tool._set:
-            self._tool._update_shape(event={'name':'set','key':key, 'value': value})
+            self._tool._update_shape(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyLineShapeParam:
@@ -105,21 +106,22 @@ class PyLineShapeParam:
         self.length1 = 15
         self.length2 = 5
         self.num_measure = 6
-        self.x_begin = None
-        self.x_end = None
-        self.y_begin = None
-        self.y_end = None
+        self.x_begin = 0
+        self.x_end = 0
+        self.y_begin = 0
+        self.y_end = 0
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x_begin':self.x_begin,
-            'y_begin':self.y_begin, 'x_end':self.x_end, 'y_end':self.y_end}
+        return {'length1': self.length1, 'length2': self.length2, 'num_measure': self.num_measure,
+                'x_begin': self.x_begin,
+                'y_begin': self.y_begin, 'x_end': self.x_end, 'y_end': self.y_end}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         if self.x_begin is None:
@@ -130,7 +132,7 @@ class PyLineShapeParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not self._init and self._tool._set:
-            self._tool._update_shape(event={'name':'set','key':key, 'value': value})
+            self._tool._update_shape(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyCircleShapeParam:
@@ -140,22 +142,23 @@ class PyCircleShapeParam:
         self.length1 = 15
         self.length2 = 5
         self.num_measure = 6
-        self.x = None
-        self.y = None
-        self.radius = None
-        self.start_t = None
-        self.end_t = None
+        self.x = 0
+        self.y = 0
+        self.radius = 0
+        self.start_t = 0
+        self.end_t = 0
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'x':self.x, 'y':self.y,
-                'radius':self.radius, 'start_t':self.start_t, 'end_t':self.end_t}
+        return {'length1': self.length1, 'length2': self.length2, 'num_measure': self.num_measure, 'x': self.x,
+                'y': self.y,
+                'radius': self.radius, 'start_t': self.start_t, 'end_t': self.end_t}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         if self.x is None:
@@ -166,7 +169,7 @@ class PyCircleShapeParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not self._init and self._tool._set:
-            self._tool._update_shape(event={'name':'set','key':key, 'value': value})
+            self._tool._update_shape(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyCounterShapeParam:
@@ -176,32 +179,35 @@ class PyCounterShapeParam:
         self.length1 = 15
         self.length2 = 5
         self.num_measure = 6
-        self.template_line1_angle = None
-        self.template_line2_angle = None
-        self.template_x = None
-        self.template_y = None
-        self.line1_x_begin = None
-        self.line1_x_end = None
-        self.line1_y_begin = None
-        self.line1_y_end = None
-        self.line2_x_begin = None
-        self.line2_x_end = None
-        self.line2_y_begin = None
-        self.line2_y_end = None
+        self.template_line1_angle = 0
+        self.template_line2_angle = 0
+        self.template_x = 0
+        self.template_y = 0
+        self.line1_x_begin = 0
+        self.line1_x_end = 0
+        self.line1_y_begin = 0
+        self.line1_y_end = 0
+        self.line2_x_begin = 0
+        self.line2_x_end = 0
+        self.line2_y_begin = 0
+        self.line2_y_end = 0
         self._init = False
 
     def _get_json(self):
-        return {'length1':self.length1, 'length2':self.length2, 'num_measure':self.num_measure, 'line1_x_begin':self.line1_x_begin,
-                 'line1_y_begin':self.line1_y_begin, 'line1_x_end':self.line1_x_end, 'line1_y_end':self.line1_y_end,
-                 'line2_x_begin':self.line2_x_begin, 'line2_y_begin':self.line2_y_begin, 'line2_x_end':self.line2_x_end,
-                 'line2_y_end':self.line2_y_end, 'template_x':self.template_x, 'template_y':self.template_y, 'template_line1_angle':self.template_line1_angle,
-                 'template_line2_angle':self.template_line2_angle}
+        return {'length1': self.length1, 'length2': self.length2, 'num_measure': self.num_measure,
+                'line1_x_begin': self.line1_x_begin,
+                'line1_y_begin': self.line1_y_begin, 'line1_x_end': self.line1_x_end, 'line1_y_end': self.line1_y_end,
+                'line2_x_begin': self.line2_x_begin, 'line2_y_begin': self.line2_y_begin,
+                'line2_x_end': self.line2_x_end,
+                'line2_y_end': self.line2_y_end, 'template_x': self.template_x, 'template_y': self.template_y,
+                'template_line1_angle': self.template_line1_angle,
+                'template_line2_angle': self.template_line2_angle}
 
     def _load_json(self, json):
-        self._init=True
+        self._init = True
         for attr in json.keys():
             setattr(self, attr, json[attr])
-        self._init=False
+        self._init = False
 
     def __repr__(self):
         if self.line1_x_begin is None:
@@ -214,7 +220,7 @@ class PyCounterShapeParam:
     def __setattr__(self, key, value):
         self.__dict__[key] = value
         if key not in ['_tool', '_init'] and not key.startswith('template') and not self._init and self._tool._set:
-            self._tool._update_shape(event={'name':'set','key':key, 'value': value})
+            self._tool._update_shape(event={'name': 'set', 'key': key, 'value': value})
 
 
 class PyCaliperParam:
@@ -223,8 +229,8 @@ class PyCaliperParam:
         self.fit = PyFitParam(tool)
 
     def _get_json(self):
-        return {'shape':self.shape._get_json(), 'edge':self.edge._get_json(),
-                 'fit':self.fit._get_json()}
+        return {'shape': self.shape._get_json(), 'edge': self.edge._get_json(),
+                'fit': self.fit._get_json()}
 
     def _load_json(self, json):
         self.shape._load_json(json['shape'])
@@ -245,7 +251,7 @@ class PyPointParam:
         self.edge = PyEdgeParam(tool)
 
     def _get_json(self):
-        return {'shape':self.shape._get_json(), 'edge':self.edge._get_json()}
+        return {'shape': self.shape._get_json(), 'edge': self.edge._get_json()}
 
     def _load_json(self, json):
         self.shape._load_json(json['shape'])
@@ -309,6 +315,7 @@ class PyCircleResult:
 
     def __repr__(self):
         return f'find:{self.find}, center:({self.x:.2f}, {self.y:.2f}), radius:{self.radius:.2f}, score:{self.score:.2f}'
+
 
 class PyCounterResult:
     def __init__(self):

@@ -1281,6 +1281,7 @@ class BaseLabelInfoList(list):
                 next_dist, next_distance = move_cal(sample_array, next_state, cur_dist, target_dist)
                 distance_array.append(next_distance)
                 dist_array.append(next_dist)
+
             min_index = np.argmin(np.array(distance_array)).item()
             cur_dist = dist_array[min_index]
             split_array[index] = min_index
