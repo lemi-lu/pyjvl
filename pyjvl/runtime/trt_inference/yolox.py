@@ -1,8 +1,10 @@
 from pyjvl import *
-from pyjvl.run_time.tensorrt_infer.model.inference_base import TrtBaseInference
+from pyjvl.runtime.trt_inference.inference_base import TrtBaseInference
 
 class YoloXTrt(TrtBaseInference):
-    def predict(self, out, input_sizes, img_sizes, labelset, box_tfm, box_score_thresh, box_nms_thresh):
+    def predict(self, out, input_sizes, img_sizes, box_tfm=None, box_score_thresh=None, box_nms_thresh=None):
+        data_info = super().get_data_info()
+        labelset = data_info.labelset
         if box_nms_thresh != None:
             res = YOLOX.post_process(out, input_sizes, img_sizes, labelset, box_tfm=box_tfm,
                                  box_score_thresh=box_score_thresh, box_nms_thresh=box_nms_thresh)
