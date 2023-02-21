@@ -1,9 +1,7 @@
 '''
-Copyright (C) 2022 JABIL
+Copyright (C) 2023 JABIL
 
 '''
-
-
 from pyjvl import *
 from pyjvl.runtime.onnx_inference.inference_base import OnnxBaseInference
 

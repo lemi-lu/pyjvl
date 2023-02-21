@@ -1,9 +1,7 @@
 '''
-Copyright (C) 2022 JABIL
+Copyright (C) 2023 JABIL
 
 '''
-
-
 import onnx
 import onnxruntime as rt
 import numpy as np
