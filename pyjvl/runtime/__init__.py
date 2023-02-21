@@ -1,2 +1,2 @@
-from .trt_inference import ClassifierTrt, YoloXTrt, TrtBaseInference, AnormalTrt
-from .onnx_inference import OnnxBaseInference, ClassifierOnnx, YoloxOnnx, AnormalOnnx
+from .trt import TrtBase, ClassifierTrt, YoloXTrt, AnormalyTrt
+from .ort import OrtBase, ClassifierOrt, YoloxOrt, AnormalyOrt

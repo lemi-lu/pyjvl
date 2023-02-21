@@ -1,12 +1,12 @@
 '''
-Copyright (C) 2023 JABIL
+Copyright (C) 2022 JABIL
 
 '''
 from pyjvl import *
-from pyjvl.runtime.trt_inference.inference_base import TrtBaseInference
+from pyjvl.runtime.ort import OrtBase
 
 
-class YoloXTrt(TrtBaseInference):
+class YoloxOrt(OrtBase):
     def predict(self, img, input_sizes, img_sizes, box_tfm=None, box_score_thresh=None, box_nms_thresh=None):
         out = self.forward(img)
         data_info = self.get_data_info()

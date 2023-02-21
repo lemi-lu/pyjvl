@@ -1,12 +1,14 @@
 '''
-Copyright (C) 2023 JABIL
+Copyright (C) 2022 JABIL
 
 '''
+
+
 from pyjvl import *
-from pyjvl.runtime.onnx_inference import OnnxBaseInference
+from pyjvl.runtime.trt.inference_base import TrtBase
 
 
-class YoloxOnnx(OnnxBaseInference):
+class YoloXTrt(TrtBase):
     def predict(self, img, input_sizes, img_sizes, box_tfm=None, box_score_thresh=None, box_nms_thresh=None):
         out = self.forward(img)
         data_info = self.get_data_info()

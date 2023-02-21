@@ -1,14 +1,16 @@
 '''
-Copyright (C) 2023 JABIL
+Copyright (C) 2022 JABIL
 
 '''
+
+
 from pyjvl import *
-from pyjvl.runtime.onnx_inference.inference_base import OnnxBaseInference
+from pyjvl.runtime.trt.inference_base import TrtBase
 
 
-class ClassifierOnnx(OnnxBaseInference):
+class ClassifierTrt(TrtBase):
     def predict(self, img):
-        out= self.forward(img)
+        out = self.forward(img)
         data_info = self.get_data_info()
         labelset = data_info.labelset
         multi_label = data_info.multi_label

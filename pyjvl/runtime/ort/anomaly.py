@@ -1,12 +1,12 @@
 '''
-Copyright (C) 2023 JABIL
+Copyright (C) 2022 JABIL
 
 '''
 from pyjvl import *
-from pyjvl.runtime.trt_inference.inference_base import TrtBaseInference
+from pyjvl.runtime.ort.inference_base import OrtBase
 
 
-class AnormalTrt(TrtBaseInference):
+class AnormalyOrt(OrtBase):
     def predict(self, img, socre_thres, input_size, img_size, border_ratio):
         out = self.forward(img)
         res = UFAD.box_post_process(out, score_thresh=socre_thres,

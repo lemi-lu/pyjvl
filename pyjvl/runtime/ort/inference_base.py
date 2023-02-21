@@ -1,22 +1,17 @@
 '''
-Copyright (C) 2023 JABIL
+Copyright (C) 2022 JABIL
 
 '''
-import onnx
 import onnxruntime as rt
 import numpy as np
 import torch
 
 
-class OnnxBaseInference():
+class OrtBase:
 
     def __init__(self, model_path):
         self.onnx_info = np.load(str(model_path), allow_pickle=True)
-        self.onnx_path = str(model_path).replace('.npy', '.onnx')
-        onnx.save(self.onnx_info[1], self.onnx_path)
-        self.sess = rt.InferenceSession(self.onnx_path,
-                                   providers=['TensorrtExecutionProvider', 'CUDAExecutionProvider',
-                                              'CPUExecutionProvider'])
+        self.sess = rt.InferenceSession(self.onnx_info[1], providers=['CUDAExecutionProvider'])
         self.input_name = self.sess.get_inputs()[0].name
         self.output_name = self.sess.get_outputs()[0].name
 
