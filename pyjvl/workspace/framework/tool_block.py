@@ -142,3 +142,4 @@ class ToolBlock(ToolBase):
 
     def run(self):
         exec(self.script)
+        exec('run(self)')
