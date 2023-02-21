@@ -139,7 +139,7 @@ class PatInspect:
         _, temp_img = self.train()
         cv2.imwrite(save_path, temp_img)
 
-    def run(self, test_img):
+    def run(self, test_img, pat_img, threshold_pat_img):
         """
         Returns the matching result of the test image and the template image
 
@@ -150,8 +150,6 @@ class PatInspect:
         self._param_init(test_img)
         test_img = test_img[self.param.y0:self.param.y0 + self.param.height,
                    self.param.x0:self.param.x0 + self.param.width]
-
-        pat_img, threshold_pat_img = self.train()
 
         # image normalization
         if self.param.normalization_mode == 0:
