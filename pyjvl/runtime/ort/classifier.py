@@ -8,7 +8,7 @@ from pyjvl.runtime.ort.inference_base import OrtBase
 
 class ClassifierOrt(OrtBase):
     def predict(self, img):
-        out= self.forward(img)
+        out = self.forward(img)
         data_info = self.get_data_info()
         labelset = data_info.labelset
         multi_label = data_info.multi_label
