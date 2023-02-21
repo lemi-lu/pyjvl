@@ -710,7 +710,7 @@ class CaliperUI(InteractiveUI):
             self.img_h = self.img.shape[0]
 
         if self.offset is not None:
-            self.param._load_jslon(self._get_save_param()._get_json())
+            self.param._load_json(self._get_save_param()._get_json())
             self.offset = None
         if offset is not None:
             self.offset = offset
