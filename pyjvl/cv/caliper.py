@@ -197,6 +197,8 @@ class FindPointTool(CaliperUI):
         return result
 
     def _run(self, event):
+        self._update_shape({'name': 'set'})
+        self._update_edge({'name': 'set'})
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
         if self.in_show:
@@ -504,6 +506,9 @@ class FindLineTool(CaliperUI):
         return result
 
     def _run(self, event):
+        self._update_shape({'name': 'set'})
+        self._update_edge({'name': 'set'})
+        self._update_fit({'name': 'set'})
         self._show_result = True
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
@@ -917,6 +922,9 @@ class FindCircleTool(CaliperUI):
         return result
 
     def _run(self, event):
+        self._update_shape({'name': 'set'})
+        self._update_edge({'name': 'set'})
+        self._update_fit({'name': 'set'})
         self._show_result = True
         self._result = self._c.run(self.img)
         self.result = self._get_result(self._result)
@@ -1606,6 +1614,9 @@ class CrossLineAlignTool(CaliperUI):
             return result.offset
 
     def _run(self, event):
+        self._update_shape({'name': 'set'})
+        self._update_edge({'name': 'set'})
+        self._update_fit({'name': 'set'})
         self._show_result = True
         self._l1_result = self._c_line1.run(self.img)
         self._l2_result = self._c_line2.run(self.img)
