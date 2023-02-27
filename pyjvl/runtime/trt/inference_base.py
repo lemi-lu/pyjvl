@@ -31,7 +31,7 @@ class TrtBase:
         '''
         img size : n, c, h, w  type: tensor
         '''
-        img = img.numpy()
+        img = img.cpu().numpy()
         np.copyto(self.h_input, img.ravel())
         cuda.memcpy_htod_async(self.d_input, self.h_input, self.stream)
         self.context.execute_async_v2(bindings=[int(self.d_input), int(self.d_output)],
