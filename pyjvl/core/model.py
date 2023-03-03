@@ -30,6 +30,10 @@ class GeneralModel(pl.LightningModule):
                  lr_scheduler: Union[str, Callable] = None,
                  metrics=None,
                  ):
+        from pyjvl._C.libjvl import verify_license
+        _c = 0
+        if verify_license(5, _c, _c) != 0:
+            exit(-1)
         super().__init__()
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
