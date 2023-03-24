@@ -441,7 +441,7 @@ class SqliteDltpParsing:
                     tmp_imgs_infos[img_id]['regions'].append(convert_label)
                 else:
                     # convert region bytes to float
-                    convert_label = obj_from_region_blob(all_region[idx])['poly']
+                    convert_label = obj_from_region_blob(all_region[idx], ins_seg=True)['poly']
                     tmp_imgs_infos[img_id]['polygons'].append(convert_label)
             else:
                 tmp_imgs_infos[img_id]['labels'].append('')

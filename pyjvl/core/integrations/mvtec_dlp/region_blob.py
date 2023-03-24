@@ -4,7 +4,8 @@ Copyright (C) 2022 JABIL
 '''
 import numpy as np
 from ...utilities.region import (polygon_to_mask, mask_to_polygon,
-                                mask_to_rle, rle_to_mask, polygon_to_bbox)
+                                 mask_to_rle, rle_to_mask, polygon_to_bbox)
+
 
 class RegionType:
     DetRegion = 1
@@ -41,7 +42,7 @@ def _write_str(blob, bstr):
     return blob
 
 
-def obj_from_region_blob(blob):
+def obj_from_region_blob(blob, ins_seg=False):
     '''
     in: blob (bytes):
 
@@ -67,47 +68,67 @@ def obj_from_region_blob(blob):
             return {'rot_box': xywhr}
     elif region_type == RegionType.SegRegion:
         seg_type, blob = _read_str(blob)
-        # instance segmentation
-        if seg_type == b'OP':
-            _, blob = _read_nums(blob, np.uint64) # object num
-            _, blob = _read_str(blob) # 'UNDEF', 'UNION', ...
-            instance_type, blob = _read_str(blob) # 'MASK', 'POLY'
-            if instance_type == b'MASK':
+        if ins_seg:
+            # instance segmentation
+            if seg_type == b'OP':
+                _, blob = _read_nums(blob, np.uint64)  # object num
+                _, blob = _read_str(blob)  # 'UNDEF', 'UNION', ...
+                instance_type, blob = _read_str(blob)  # 'MASK', 'POLY'
+                if instance_type == b'MASK':
+                    num, blob = _read_nums(blob, np.uint64)
+                    rle_arr, blob = _read_nums(blob, np.int64, num * 3)
+                    rle_arr = rle_arr.reshape(-1, 3)
+                    mask = rle_to_mask(rle_arr)
+                    xy_arr = mask_to_polygon(mask)
+                    return {'poly': xy_arr}
+
+                if instance_type == b'POLY':
+                    num, blob = _read_nums(blob, np.uint64)
+                    xy_arr, blob = _read_nums(blob, np.float64, num * 2)
+                    xy_arr = xy_arr.reshape(-1, 2)
+                    return {'poly': xy_arr}
+
+            elif seg_type == b'MASK':
                 num, blob = _read_nums(blob, np.uint64)
                 rle_arr, blob = _read_nums(blob, np.int64, num * 3)
                 rle_arr = rle_arr.reshape(-1, 3)
                 mask = rle_to_mask(rle_arr)
                 xy_arr = mask_to_polygon(mask)
                 return {'poly': xy_arr}
-            if instance_type == b'POLY':
+
+            elif seg_type == b'POLY':
                 num, blob = _read_nums(blob, np.uint64)
                 xy_arr, blob = _read_nums(blob, np.float64, num * 2)
-                xy_arr = xy_arr.reshape(-1 ,2)
+                xy_arr = xy_arr.reshape(-1, 2)
                 return {'poly': xy_arr}
-        # semantic segmentation
-        elif seg_type == b'MASK':
-            num, blob = _read_nums(blob, np.uint64)
-            rle_arr, blob = _read_nums(blob, np.int64, num * 3)
-            rle_arr = rle_arr.reshape(-1, 3)
-            return {'mask': rle_arr}
-        elif seg_type == b'POLY':
-            num, blob = _read_nums(blob, np.uint64)
-            xy_arr, blob = _read_nums(blob, np.float64, num * 2)
-            xy_arr = xy_arr.reshape(-1 ,2)
-            mask = polygon_to_mask(xy_arr)
-            rle_arr = mask_to_rle(mask)
-            return {'mask': rle_arr}
-        # objdetection_oriented
-        elif seg_type == b'RECT2':
-            xywhr, _ = _read_nums(blob, np.float64, 5)
-            xywhr = xywhr.tolist()
-            xywhr[-1] = -np.rad2deg(xywhr[-1])
-            return {'rot_box': xywhr}
-        elif seg_type == b'RECT1':
-            xywh, _ = _read_nums(blob, np.float64, 4)
-            x, y, w, h = xywh.tolist()
-            xyxy = [x, y, x+w, y+h]
-            return {'box': xyxy}
+        else:
+            # semantic segmentation
+            if seg_type == b'MASK':
+                num, blob = _read_nums(blob, np.uint64)
+                rle_arr, blob = _read_nums(blob, np.int64, num * 3)
+                rle_arr = rle_arr.reshape(-1, 3)
+                return {'mask': rle_arr}
+
+            elif seg_type == b'POLY':
+                num, blob = _read_nums(blob, np.uint64)
+                xy_arr, blob = _read_nums(blob, np.float64, num * 2)
+                xy_arr = xy_arr.reshape(-1, 2)
+                mask = polygon_to_mask(xy_arr)
+                rle_arr = mask_to_rle(mask)
+                return {'mask': rle_arr}
+
+            # objdetection_oriented
+            elif seg_type == b'RECT2':
+                xywhr, _ = _read_nums(blob, np.float64, 5)
+                xywhr = xywhr.tolist()
+                xywhr[-1] = -np.rad2deg(xywhr[-1])
+                return {'rot_box': xywhr}
+            
+            elif seg_type == b'RECT1':
+                xywh, _ = _read_nums(blob, np.float64, 4)
+                x, y, w, h = xywh.tolist()
+                xyxy = [x, y, x + w, y + h]
+                return {'box': xyxy}
 
     raise NotImplementedError
 
@@ -147,8 +168,8 @@ def obj_to_region_blob(obj):
             blob = _write_str(blob, b'BBOX')
             blob = _write_str(blob, b'RECT1')
             bbox = polygon_to_bbox(obj['poly'])
-            l,t,r,b = bbox
-            return _write_nums(blob, [l,t,r-l,b-t], np.float64)
+            l, t, r, b = bbox
+            return _write_nums(blob, [l, t, r - l, b - t], np.float64)
 
         # semantic segmentation
         if 'mask' in obj:
