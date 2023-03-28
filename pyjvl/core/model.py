@@ -7,7 +7,10 @@ from typing import Any, Tuple, Optional, List, Union, Dict, Callable
 
 import pytorch_lightning as pl
 import torch.nn as nn
-from pytorch_lightning.utilities.types import _LRScheduler
+try:
+    from pytorch_lightning.utilities.types import _LRScheduler
+except:
+    from pytorch_lightning.utilities.types import LRScheduler as _LRScheduler
 from torch.optim import Optimizer
 
 from pyjvl.core.optimizers.optimizers import _OPTIMIZERS_REGISTRY
@@ -28,8 +31,7 @@ class GeneralModel(pl.LightningModule):
                  learning_rate: float = None,
                  optimizer: str = "Adam",
                  lr_scheduler: Union[str, Callable] = None,
-                 metrics=None,
-                 ):
+                 metrics=None):
         from pyjvl._C.libjvl import verify_license
         _c = 0
         if verify_license(5, _c, _c) != 0:
@@ -184,3 +186,107 @@ class GeneralModel(pl.LightningModule):
             "optimizer": optimizer,
             "lr_scheduler": lr_scheduler_config
         }
+
+    def export_onnx(self, onnx_path, input_shape, ret_onnx=True, **kwargs):
+        '''
+        onnx_path: (str) onnx model path
+        input_shape: (tuple) model input shape
+        '''
+        import torch, onnx
+        from onnxsim import simplify
+        _kwargs = dict()
+        _kwargs['opset_version'] = kwargs.get('opset_version', 11)
+        _kwargs['export_params'] = kwargs.get('export_params', True)
+        _kwargs['input_names'] = kwargs.get('input_names', ['inputs'])
+        _kwargs['output_names'] = kwargs.get('output_names', ['outputs'])
+        _kwargs['dynamic_axes'] = kwargs.get('dynamic_axes', {'inputs': {0: 'batch_size'},
+                                                             'outputs': {0: 'batch_size'}})
+        _kwargs['do_constant_folding'] = kwargs.get('do_constant_folding', True)
+        _kwargs['verbose'] = kwargs.get('verbose', True)
+
+        input_sample = torch.randn(input_shape)
+        self.cpu()
+        self.to_onnx(onnx_path, input_sample, **_kwargs)
+        if ret_onnx:
+            onnx_model = onnx.load(onnx_path)
+            onnx_simp, check = simplify(onnx_model)
+            onnx_simp = onnx_simp.SerializeToString()
+            return onnx_simp
+
+    @classmethod
+    def export_trt_engine(cls, onnx_file_path, input_shape, engine_file_path=None, max_batchsize=1, **kwargs):
+        """Takes an ONNX file and creates a TensorRT engine file. TensorRT-8.x.x.x
+        input_shape: [N, C, H, W]
+        """
+        import tensorrt as trt
+        import os
+
+        EXPLICIT_BATCH = 1 << (int)(
+            trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
+        TRT_LOGGER = trt.Logger()
+        with trt.Builder(TRT_LOGGER) as builder, builder.create_network(
+                EXPLICIT_BATCH) as network, builder.create_builder_config() as config, trt.OnnxParser(
+                network, TRT_LOGGER) as parser:
+            config.max_workspace_size = 1 << 28  # 256MiB
+            builder.max_batch_size = max_batchsize
+            # Parse model file
+            if not os.path.exists(onnx_file_path):
+                print(f"ONNX file {onnx_file_path} not found, export_onnx.py to generate it")
+                return None
+            with open(onnx_file_path, "rb") as model:
+                print("Beginning ONNX file parsing")
+                if not parser.parse(model.read()):
+                    print("ERROR: Failed to parse the ONNX file.")
+                    for error in range(parser.num_errors):
+                        print(parser.get_error(error))
+                    return None
+
+            # *.onnx is generated with different batch size.
+            # but here to Reshape input to batch size 1
+            network.get_input(0).shape = input_shape
+            print(f"Building an engine from file {onnx_file_path}...")
+            network_serl = builder.build_serialized_network(network, config)
+            # engine = runtime.deserialize_cuda_engine(plan)
+            if engine_file_path is None:
+                engine_file_path = onnx_file_path.replace(".onnx", ".trt")
+            print(f"Completed. Out file {engine_file_path}")
+            with open(engine_file_path, "wb") as f:
+                f.write(network_serl)
+            return network_serl
+
+    def export_runtime_model(self, out_model_path, input_shape, out_type=".onnx", **kwargs):
+        """
+        1. 沿用*.npy模型, 先兼容适配M35代码;
+        2. 下一版本, 需要同步调整export_model()和OrtBase()
+        Input:
+            out_model_path: should be *.npy file
+            input_shape:[n,c,h,w]
+            out_type: one of ['.onnx', '.trt', '.ovn']
+        Output:
+            .npy file, include model and data infos
+        """
+        assert out_model_path[-4:] == '.npy'
+        import numpy as np
+        onnx_path = out_model_path[:-4] + ".onnx"
+        onnx_simp = self.export_onnx(onnx_path, input_shape, ret_onnx=True, **kwargs)
+        data_info = self.hparams.data_info
+        print("export_onnx() done.")
+        model_info = {
+            'class': str(self.__class__)[8:-2],
+            'model_type': out_type,
+        }
+        if out_type=='.onnx':
+            datas = [data_info, onnx_simp, model_info]
+        elif out_type=='.trt':
+            trt_engine_path = out_model_path[:-4] + ".trt"
+            import tensorrt as trt
+            max_bs = kwargs.get("max_batchsize", 1)
+            engine_info = self.export_trt_engine(onnx_path, input_shape, trt_engine_path, max_batchsize=max_bs)
+            with open(trt_engine_path, "rb") as f:
+                engine_info = f.read()
+                datas = [data_info, engine_info, model_info]
+        else:
+            datas = [data_info, onnx_simp, model_info]
+        np.save(out_model_path, datas)
+        print(f'export {out_model_path} done. out_type is {out_type} ')
+        return
