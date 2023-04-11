@@ -194,7 +194,9 @@ class GeneralModel(pl.LightningModule):
         input_shape: (tuple) model input shape
         '''
         import torch, onnx
-        from onnxsim import simplify
+        import onnxsim
+        if onnxsim.__version__ > '0.4.17':
+            print("WARNING: suggest to use onnxsim==0.4.17")
         _kwargs = dict()
         _kwargs['opset_version'] = kwargs.get('opset_version', 11)
         _kwargs['export_params'] = kwargs.get('export_params', True)
@@ -210,7 +212,7 @@ class GeneralModel(pl.LightningModule):
         self.to_onnx(onnx_path, input_sample, **_kwargs)
         if ret_onnx:
             onnx_model = onnx.load(onnx_path)
-            onnx_simp, check = simplify(onnx_model)
+            onnx_simp, check = onnxsim.simplify(onnx_model)
             onnx_simp = onnx_simp.SerializeToString()
             return onnx_simp
 

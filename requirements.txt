@@ -20,3 +20,5 @@ matplotlib
 timm
 ipywidgets==7.6.5  # PackageError The requested operation requires that 'ipywidgets<8,>=7.5' is installed on your machine
 widgetsnbextension==3.5.2
+onnx_sim==0.4.17 # <0.4.19
+onnxruntime-gpu==1.14.1
