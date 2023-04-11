@@ -2,6 +2,7 @@
 Copyright (C) 2022 JABIL
 
 '''
+import sys
 from copy import deepcopy
 from typing import Any, Tuple, Optional, List, Union, Dict, Callable
 
@@ -35,7 +36,7 @@ class GeneralModel(pl.LightningModule):
         from pyjvl._C.libjvl import verify_license
         _c = 0
         if verify_license(5, _c, _c) != 0:
-            exit(-1)
+            sys.exit(-1)
         super().__init__()
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
