@@ -1,6 +1,6 @@
 packaging
-setuptools<=59.5.0  # Prevent install bug with tensorboard
-numpy
+setuptools~=63.4.1
+numpy~=1.22.4
 torch>=1.7.1
 torchmetrics>=0.5.0,!=0.5.1
 pytorch-lightning>=1.3.6
@@ -8,15 +8,29 @@ pyDeprecate
 click>=7.1.2
 protobuf<=3.20.1
 bokeh==2.4.3
-plotly
-fiftyone
-Pillow
+plotly~=5.9.0
+fiftyone~=0.18.0
+Pillow~=9.2.0
 jupyter
-notebook
-opencv-python
-albumentations
-imgaug
-matplotlib
-timm
+notebook~=6.4.12
+opencv-python~=4.6.0.66
+albumentations~=1.3.0
+imgaug~=0.4.0
+matplotlib~=3.5.2
+timm~=0.5.4
 ipywidgets==7.6.5  # PackageError The requested operation requires that 'ipywidgets<8,>=7.5' is installed on your machine
 widgetsnbextension==3.5.2
+pathlib~=1.0.1
+pyjvl~=0.3.2
+yaml~=0.2.5
+pyyaml~=6.0
+tqdm~=4.62.3
+pandas~=1.4.4
+ipython~=7.31.1
+scikit-learn~=1.2.1
+scipy~=1.9.1
+torchvision~=0.14.1+cu117
+onnxruntime~=1.14.0
+dill~=0.3.4
+pytest~=7.1.2
+cython~=0.29.32

@@ -165,8 +165,8 @@ class InteractiveChart:
             elif columns == 'constant':
                 data = cur_data[columns] + 6
             else:
-                data = (cur_data[columns] - cur_data[columns].min()) / (
-                        cur_data[columns].max() - cur_data[columns].min()) * 15 + 5
+                data = (cur_data[columns] - cur_data[columns].min() + 1) / (
+                        cur_data[columns].max() - cur_data[columns].min() + 1) * 15 + 5
         else:
             if columns == 'label':
                 data = cur_data[columns].map(label_xy_dict)
@@ -253,6 +253,7 @@ class InteractiveChart:
         x_data = self.get_valid_data(cur_data, self.w1.value, 'x')
         y_data = self.get_valid_data(cur_data, self.w2.value, 'y')
         s_data = self.get_valid_data(cur_data, self.w3.value, 's')
+        a = cur_data['area']
         trace = go.Scatter(x=x_data,
                            y=y_data,
                            marker=dict(size=s_data,
