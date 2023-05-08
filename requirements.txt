@@ -20,17 +20,10 @@ matplotlib~=3.5.2
 timm~=0.5.4
 ipywidgets==7.6.5  # PackageError The requested operation requires that 'ipywidgets<8,>=7.5' is installed on your machine
 widgetsnbextension==3.5.2
-pathlib~=1.0.1
-pyjvl~=0.3.2
-yaml~=0.2.5
-pyyaml~=6.0
-tqdm~=4.62.3
-pandas~=1.4.4
-ipython~=7.31.1
-scikit-learn~=1.2.1
-scipy~=1.9.1
-torchvision~=0.14.1+cu117
-onnxruntime~=1.14.0
+pathlib
+pandas
 dill~=0.3.4
-pytest~=7.1.2
 cython~=0.29.32
+onnx_sim==0.4.17 # <0.4.19
+onnxruntime-gpu==1.14.1
+

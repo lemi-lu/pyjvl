@@ -1015,6 +1015,16 @@ class SemanticSegmDataset(BaseDataset):
     info_class = SemanticSegmLabelInfo
     infos_class = SemanticSegmLabelInfoList
 
+    def limit_region(self, width, height):
+        for info in self.infos:
+            for index in range(len(info['regions'])):
+                region = info['regions'][index].copy()
+                mask = (region[:, 2] >= 0) & (region[:, 2] <= height)
+                region[:, 0] = np.maximum(region[:, 0], 0)
+                region[:, 1] = np.minimum(region[:, 1], width)
+                region = region[mask]
+                info['regions'][index] = region
+
     def _do_imgaug_tfm(self, item, tfm):
         img_shape = item['img'].shape
         labelset = self.labelset()
