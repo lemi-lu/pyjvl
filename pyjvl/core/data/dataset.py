@@ -14,6 +14,29 @@ __all__ = ['ClassificationDataset', 'ObjDetectionDataset',
            'SemanticSegmDataset', 'AnomalyDataset']
 
 
+def infos_score_to_xy_dot(infos):
+    def _item_tfm(item):
+        score = item['score']
+        l,t,r,b = np.int0(item['box'])
+        x = (l+r) // 2
+        y = (t+b) // 2
+        hw = int((r-l)/2)
+        hh = int((b-t)/2)
+        if score is not None:
+            item['label'] += ":PRED"
+            if score == 1.0:
+                score = 0.99
+            x = x + score
+        l = x - hw
+        r = x + hw
+        t = y - hh
+        b = y + hh
+        item['score'] = None
+        item['box'] = [l,t,r,b]
+        return item
+    return infos.tfm(_item_tfm)
+
+
 class BaseDataset:
     '''
     Base Dataset management class for all task types.
@@ -495,7 +518,7 @@ class BaseDataset:
             for path in folders:
                 imgs += list_imgs(path, recurse=recurse, followlinks=followlinks)
         else:
-            imgs = list_imgs(folders, recurse=True, followlinks=True)
+            imgs = list_imgs(folders, recurse=recurse, followlinks=followlinks)
         return cls(imgs)
 
     def info_from_func(self, func):
@@ -547,6 +570,7 @@ class BaseDataset:
         else:
             raise Exception(f'Please use the class: {NAME_MATCH[method]} !!!')
         new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].endswith(':over'))
+        new_dataset.infos = new_dataset.infos.filter(lambda item: not item['label'].endswith(':PRED'))
         new_dataset.infos = new_dataset.infos.tfm(remove_miss_and_error)
 
         return new_dataset
@@ -565,23 +589,7 @@ class BaseDataset:
                 data = data + _data
         return data
 
-    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1, anomaly=False):
-        """
-        this function aim at generate the special sqlite dltp database, and export the imgs and infos
-
-             :param path: please input the essential dltp database path name
-             :param parent_dltp_path: please input the reference dltp path name
-             :param image_base_path_mode: set a common base path for all images that are loaded from the same drive
-                        (by changing the image base path ,the paths stored with the images are adapted accordingly
-                        so that the images used by the project remain the same, if you want to use different, use the
-                        relocate images button below)
-                        Option params:  [1,2,3]
-                            1 : image base path relative to the project folders (default)
-                            2 : no image base path: all images are stored with their absolute paths
-                            3 : absolute image base path
-        """
-        from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
-
+    def check_dltp_save_path(self, path, image_base_path_mode=1):
         if not os.path.isabs(path):
             path = os.path.abspath(path)
         if image_base_path_mode not in [1, 2, 3]:
@@ -597,7 +605,33 @@ class BaseDataset:
                     This code will change the storage path to absolute path Automatically\n""")
                     image_base_path_mode = 3
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        infos = self.infos.get_ground_truth_infos()
+        return path, image_base_path_mode
+
+    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1, anomaly=False, with_pred=False):
+        """
+        this function aim at generate the special sqlite dltp database, and export the imgs and infos
+
+             :param path: please input the essential dltp database path name
+             :param parent_dltp_path: please input the reference dltp path name
+             :param image_base_path_mode: set a common base path for all images that are loaded from the same drive
+                        (by changing the image base path ,the paths stored with the images are adapted accordingly
+                        so that the images used by the project remain the same, if you want to use different, use the
+                        relocate images button below)
+                        Option params:  [1,2,3]
+                            1 : image base path relative to the project folders (default)
+                            2 : no image base path: all images are stored with their absolute paths
+                            3 : absolute image base path
+             :param anomaly: bool
+             :param with_pred: bool. False(default); if True, save with predicted result.
+                label will be added ":PRED". ['apple'] -> ['apple:PRED']
+        """
+        from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
+
+        path, image_base_path_mode = self.check_dltp_save_path(path, image_base_path_mode)
+        if not with_pred:
+            infos = self.infos.get_ground_truth_infos()
+        else:
+            infos = self.infos.tfm(tfm_pred_label)
         SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode, anomaly=anomaly)
 
     def to_data_module(self, bs=8, num_workers=4, train_batch_sampler='balance',
@@ -806,8 +840,14 @@ class BaseDataset:
         plot = get_interactive_tab(labelset, pdata, self.infos[0].image_size)
         display(plot)
 
-    def show_dist(self):
-        self.infos.show_dist()
+    def show_dist(self, with_pred=False):
+        '''
+        :param with_pred: bool.
+            False(default): only show GroundTruth distribution (info['score'] is None.)
+            True: only show predicted distribution with ":PRED". ['GT'] -> ['GT:PRED'] (info['score'] is not None.)
+                - eg: classes: 'apple', 'pear' -> 'apple', 'pear', 'apple:PRED', 'prer:PRED'
+        '''
+        self.infos.show_dist(with_pred)
 
     def vis(self, idxs=None, ncols=5, nrows=1, size=320, sync_axes=False,
             selected_transform='With Transform'):
@@ -886,6 +926,50 @@ class ClassificationDataset(BaseDataset):
             infos.append(label_info)
         return cls(imgs, infos)
 
+    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1, anomaly=False, with_pred=False):
+        """
+        this function aim at generate the special sqlite dltp database, and export the imgs and infos
+
+             :param path: please input the essential dltp database path name
+             :param parent_dltp_path: please input the reference dltp path name
+             :param image_base_path_mode: set a common base path for all images that are loaded from the same drive
+                        (by changing the image base path ,the paths stored with the images are adapted accordingly
+                        so that the images used by the project remain the same, if you want to use different, use the
+                        relocate images button below)
+                        Option params:  [1,2,3]
+                            1 : image base path relative to the project folders (default)
+                            2 : no image base path: all images are stored with their absolute paths
+                            3 : absolute image base path
+             :param anomaly: bool
+             :param with_pred: bool. False(default); no use yet.
+        """
+        from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
+
+        path, image_base_path_mode = self.check_dltp_save_path(path, image_base_path_mode)
+        infos = self.infos.get_ground_truth_infos()
+        if False:
+            if not with_pred:
+                infos = self.infos.get_ground_truth_infos()
+            else: # with_pred
+                assert len(self.infos[0]['scores']) <= 2
+                if len(self.infos[0]['scores']) == 2:
+                    infos = ClassificationLabelInfoList([])
+                    for info in self.infos:
+                        for i, s in enumerate(info['scores']):
+                            if s is None:
+                                label_merged =  info['labels'][i] + " :" + info['labels'][(i+1) % 2]
+                                infos.append(ClassificationLabelInfo({'labels': [label_merged], 'scores': [None]}))
+                                break
+                elif len(self.infos[0]['scores']) == 1: # when predict no-label dataset
+                    def _tfm_score(item):
+                        item['score'] = None
+                        item['label'] += ":PRED"
+                        return item
+                    infos = self.infos.tfm(_tfm_score)
+                else:
+                    infos = self.infos.get_ground_truth_infos()
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode, anomaly=anomaly)
+
     def _do_albumentations_tfm(self, item, tfm):
         item['img'] = tfm(image=item['img'])['image']
         return item
@@ -936,6 +1020,33 @@ class ObjDetectionDataset(BaseDataset):
 
         item['info'] = info
         return item
+
+    def to_dltp(self, path, parent_dltp_path=None, image_base_path_mode=1, anomaly=False, with_pred=False):
+        """
+        this function aim at generate the special sqlite dltp database, and export the imgs and infos
+
+             :param path: please input the essential dltp database path name
+             :param parent_dltp_path: please input the reference dltp path name
+             :param image_base_path_mode: set a common base path for all images that are loaded from the same drive
+                        (by changing the image base path ,the paths stored with the images are adapted accordingly
+                        so that the images used by the project remain the same, if you want to use different, use the
+                        relocate images button below)
+                        Option params:  [1,2,3]
+                            1 : image base path relative to the project folders (default)
+                            2 : no image base path: all images are stored with their absolute paths
+                            3 : absolute image base path
+             :param anomaly: bool
+             :param with_pred: bool. False(default); if True, save with predicted result.
+                label will be added ":PRED". ['GT'] -> ['GT:PRED']
+        """
+        from ..integrations.mvtec_dlp.utils import SqliteDltpGenerator
+
+        path, image_base_path_mode = self.check_dltp_save_path(path, image_base_path_mode)
+        if not with_pred:
+            infos = self.infos.get_ground_truth_infos()
+        else: # with_pred
+            infos = infos_score_to_xy_dot(self.infos)
+        SqliteDltpGenerator(parent_dltp_path, self.imgs, infos).save(path, image_base_path_mode, anomaly=anomaly)
 
     def eval(self, show=True, show_chart=False, compute_matedata=False, name=None, in_jupyter=None):
         return ObjDetectionEval(self, show=show, show_chart=show_chart, compute_matedata=compute_matedata, name=name,

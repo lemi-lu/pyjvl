@@ -13,7 +13,7 @@ __all__ = ['ClassificationLabelInfo', 'ClassificationLabelInfoList',
            'InstanceSegmLabelInfo', 'InstanceSegmLabelInfoList',
            'SemanticSegmLabelInfo', 'SemanticSegmLabelInfoList',
            'BaseLabelInfo', 'BaseLabelInfoList',
-           'AnomalyLabelInfo', 'AnomalyLabelInfoList']
+           'AnomalyLabelInfo', 'AnomalyLabelInfoList', 'tfm_pred_label']
 
 PluralToSingularTable = {
     'labels': 'label',
@@ -23,6 +23,12 @@ PluralToSingularTable = {
     'polygons': 'polygon',
     'regions': 'region',
 }
+
+
+def tfm_pred_label(item):
+    if item['score'] is not None:
+        item['label'] += ":PRED"
+    return item
 
 
 class BaseLabelInfo(dict):
@@ -1290,18 +1296,24 @@ class BaseLabelInfoList(list):
         for index, item in enumerate(split_array):
             self[index].split_type = split_dict[item]
 
-    def show_dist(self):
+    def show_dist(self, with_pred=False):
         '''
         X is Label Name,
         Y is Label Count,
         Color is Split Type,
+        :param with_pred: bool.
+            False(default): only show GroundTruth distribution (info['score'] is None.)
+            True: only show predicted distribution with ":PRED". ['GT'] -> ['GT:PRED'] (info['score'] is not None.)
         '''
         import plotly.express as px
         import pandas as pd
         count_dict = {}
         for info in self:
-            ground_truth_info = info.get_ground_truth_info()
-            labels = ground_truth_info['labels']
+            if with_pred:
+                info = info.tfm(tfm_pred_label)
+                labels = info['labels']
+            else:
+                labels = info.get_ground_truth_info()['labels']
             split_type = info.split_type
             if not labels:
                 labels = ['background']
