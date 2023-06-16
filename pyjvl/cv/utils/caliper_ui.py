@@ -370,12 +370,7 @@ class InteractiveUI:
         else:
             self.dataset = None
 
-        if type(img) is str:
-            self.img_path = img
-            self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
-            self.img_w = self.img.shape[1]
-            self.img_h = self.img.shape[0]
-        elif type(img).__name__ == 'PosixPath':
+        if type(img) is str or type(img).__name__ in ['PosixPath', 'WindowsPath']:
             self.img_path = str(img)
             self.img = cv2.imread(self.img_path, cv2.IMREAD_GRAYSCALE)
             self.img_w = self.img.shape[1]

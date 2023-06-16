@@ -46,7 +46,7 @@ def _draw_classification_label_info_on_figure(fig, info, labelset, is_predict):
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
     x = [fig.x_range.end/2 if is_predict else 0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
-    color = [pick_color(labelset.index(l)) for l in info['labels']]
+    color = [pick_color(labelset.index(l)) if l in labelset else pick_color(i) for i, l in enumerate(info['labels'])]
     data = ColumnDataSource(dict(x=x, y=y, color=color, text=text))
     fig.text(source=data, x_offset=1, y_offset=1, text_font_size='10pt',
              color='color', text_alpha=0.7, text_font_style='bold')
@@ -56,7 +56,7 @@ def _draw_objdetection_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
     if is_predict:
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
-    color = [pick_color(labelset.index(l)) for l in info['labels']]
+    color = [pick_color(labelset.index(l)) if l in labelset else pick_color(i) for i, l in enumerate(info['labels'])]
     tx, ty, x, y, w, h = [], [], [], [], [], []
     for box in info['boxes']:
         _l,_t,_r,_b = box.cpu().numpy()
@@ -78,7 +78,7 @@ def _draw_objdetection_oriented_label_info_on_figure(fig, info, labelset, is_pre
     text = info['labels']
     if is_predict:
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
-    color = [pick_color(labelset.index(l)) for l in info['labels']]
+    color = [pick_color(labelset.index(l)) if l in labelset else pick_color(i) for i, l in enumerate(info['labels'])]
     tx, ty, x, y, w, h, r, tr = [], [], [], [], [], [], [], []
     tri_x, tri_y = [], []
     for rot_box in info['rot_boxes']:
@@ -112,7 +112,7 @@ def _draw_instanceseg_label_info_on_figure(fig, info, labelset, is_predict):
     text = info['labels']
     if is_predict:
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
-    color = [pick_color(labelset.index(l)) for l in info['labels']]
+    color = [pick_color(labelset.index(l)) if l in labelset else pick_color(i) for i, l in enumerate(info['labels'])]
     tx, ty, x, y = [], [], [], []
     for poly in info['polygons']:
         poly = np.array(poly)
@@ -132,7 +132,7 @@ def _draw_semanticseg_label_info_on_figure(fig, info, labelset, is_predict):
     text = list(set(info['labels']))
     if is_predict:
         text = [f'{label}:{score:0.2}' for label, score in zip(info['labels'], info['scores'])]
-    text_color = [pick_color(labelset.index(l), is_predict) for l in info['labels']]
+    text_color = [pick_color(labelset.index(l)) if l in labelset else pick_color(i) for i, l in enumerate(info['labels'])]
     x = [fig.x_range.end/2 if is_predict else 0] * len(text)
     y = [(i+1)*18 for i in range(len(text))]
     text_data = ColumnDataSource(dict(x=x, y=y, color=text_color, text=text))

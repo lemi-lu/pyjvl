@@ -840,14 +840,66 @@ class BaseDataset:
         plot = get_interactive_tab(labelset, pdata, self.infos[0].image_size)
         display(plot)
 
-    def show_dist(self, with_pred=False):
+    def get_dist(self, sub_func=None, with_pred=False):
+        '''
+        param: see self.show_dist(self, sub_func=None, with_pred=Fals)
+        '''
+        dist = {}
+        id_sub_dict = {}
+        if sub_func is None:
+            sub_set = ["train", "val", "test"]
+            id_sub_dict = {i: self.infos[i].split_type for i in range(len(self))}
+        else:
+            def get_sub(i):
+                id_sub_dict[i] = str(sub_func(self._get_base_item(i)))
+            thread_pool(get_sub, list(range(len(self))))
+            sub_set = sorted(list(set(id_sub_dict.values())))
+
+        for i in range(len(self)):
+            info = self.infos[i]
+            if with_pred:
+                info = info.tfm(tfm_pred_label)
+                labels = info['labels']
+            else:
+                labels = info.get_ground_truth_info()['labels']
+            if not labels:
+                labels = ['background']
+            for label in labels:
+                if label not in dist.keys():
+                    # dist[label] = {'train': 0, 'val': 0, 'test': 0}
+                    dist[label] = {sub: 0 for sub in sub_set}
+                dist[label][id_sub_dict[i]] += 1
+        return dist
+
+    def _show_dist(self, data):
+        '''
+        data: dict
+        '''
+        import plotly.express as px
+        import pandas as pd
+        data = pd.DataFrame(data).T
+        ys = data.columns
+        data['labels'] = data.index
+        data['total_count'] = sum([data[k] for k in ys])
+        data = data.sort_values('total_count', ascending=False)
+        fig = px.bar(data, x="labels", y=ys)
+        fig.show()
+
+    def show_dist(self, sub_func=None, with_pred=False):
         '''
         :param with_pred: bool.
             False(default): only show GroundTruth distribution (info['score'] is None.)
             True: only show predicted distribution with ":PRED". ['GT'] -> ['GT:PRED'] (info['score'] is not None.)
                 - eg: classes: 'apple', 'pear' -> 'apple', 'pear', 'apple:PRED', 'prer:PRED'
+        sub_func: func(item)
+            eg 1: lambda item: get_image_shape(item['img_path])
+            eg 2:
+                def get_img_type(item):
+                    osp.basename(str(item['img_path']))[-4:]
         '''
-        self.infos.show_dist(with_pred)
+        dist_dict = self.get_dist(sub_func, with_pred)
+        self._show_dist(dist_dict)
+        # self.infos.show_dist(with_pred)
 
     def vis(self, idxs=None, ncols=5, nrows=1, size=320, sync_axes=False,
             selected_transform='With Transform'):
