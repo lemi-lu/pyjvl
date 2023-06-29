@@ -11,14 +11,14 @@ from pyjvl.core.data.dataset import BaseDataset
 from copy import deepcopy
 from torch.utils.data import DataLoader
 from typing import List, Dict
-from pyjvl.core.utilities import tqdm
+from pyjvl.core.utilities import tqdm, obj_from_pkl
 
 
 PROVIDER_DICT = {
     'cpu':'CPUExecutionProvider',
     'cuda': 'CUDAExecutionProvider',
-    # 'tensorrt': 'TensorrtExecutionProvider',
-    # 'openvino': 'OpenVINOExecutionProvider',
+    'trt': 'TensorrtExecutionProvider',
+    'openvino': 'OpenVINOExecutionProvider',
 }
 
 
@@ -26,16 +26,27 @@ class OrtBase:
     def __init__(self, model_path, devices=['cuda'], **kwargs):
         """
         Args:
-            model_path: onnx model path
-            devices: can be any combination of ['cpu', 'cuda', 'tensorrt', 'openvino']
+            model_path: onnx model path, one of ['.jdl', '.npy']
+            devices: can be any combination of ['cpu', 'cuda', 'trt', 'openvino']
             sess_options: inference session options
             provider_options: provider options
             trt_cache_path: trt engine file cache path
             batch_size: onnxruntime inference batch_size
         """
-        self.onnx_info = np.load(str(model_path), allow_pickle=True)
+        assert model_path[-4:] in ['.jdl', '.npy']
+        if model_path[-4:] == '.jdl':
+            self.model_data = obj_from_pkl(model_path)
+            model_param = self.model_data["model"]
+            self.data_info = self.model_data["data_info"]
+            self.engine_type = self.model_data["engine_type"]
+            # self.inf_class = self.model_data["inf_class"]
+        else: # Compatible with old *.npy model file
+            self.model_data = np.load(str(model_path), allow_pickle=True)
+            model_param = self.model_data[1]
+            self.data_info = self.model_data[0]
+            self.engine_type = self.model_data[2]['model_type'] if len(self.model_data) >= 3 else None
         self.devices = devices
-        self.sess = self._init_ort_session(self.onnx_info[1], devices, **kwargs)
+        self.sess = self._init_ort_session(model_param, devices, **kwargs)
         self.input_name = self.sess.get_inputs()[0].name
         self.output_name = self.sess.get_outputs()[0].name
 
@@ -52,12 +63,13 @@ class OrtBase:
 
         sess_options = kwargs.get('sess_options', None)
         provider_options = kwargs.get('provider_options', None)
-        trt_cache_path = kwargs.get('trt_cache_path', None)
-        # TensorRT cache dir
-        # if trt_cache_path is None:
-        #     trt_cache_path = osp.abspath(osp.dirname(onnx_model_path))
-        # os.environ['ORT_TENSORRT_ENGINE_CACHE_ENABLE'] = '1'
-        # os.environ['ORT_TENSORRT_CACHE_PATH'] = trt_cache_path
+        if self.engine_type == ".trt":
+            trt_cache_path = kwargs.get('trt_cache_path', None)
+            # TensorRT cache dir
+            if trt_cache_path is None:
+                trt_cache_path = osp.abspath(osp.dirname(onnx_model_path))
+            os.environ['ORT_TENSORRT_ENGINE_CACHE_ENABLE'] = '1'
+            os.environ['ORT_TENSORRT_CACHE_PATH'] = trt_cache_path
 
         if sess_options is None:
             sess_options = ort.SessionOptions()
@@ -82,7 +94,7 @@ class OrtBase:
         return out
 
     def get_data_info(self):
-        return self.onnx_info[0]
+        return self.data_info
 
     def predict(self):
         pass

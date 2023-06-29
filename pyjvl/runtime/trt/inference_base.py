@@ -7,17 +7,31 @@ Copyright (C) 2022 JABIL
 import pycuda.autoinit
 import pycuda.driver as cuda
 import tensorrt as trt
-
 import numpy as np
 import torch
+from pyjvl.core.utilities import tqdm, obj_from_pkl
 
 
 class TrtBase:
     def __init__(self, model_path):
+        '''
+        Param:
+            model_path: onnx model path, one of ['.jdl', '.npy']
+        '''
+        assert model_path[-4:] in ['.jdl', '.npy']
         self.logger = trt.Logger(trt.Logger.WARNING)
-        self.trt_info = np.load(str(model_path), allow_pickle=True)
+        if model_path[-4:] == '.jdl':
+            self.model_data = obj_from_pkl(model_path)
+            model_param = self.model_data["model"]
+            self.data_info = self.model_data["data_info"]
+            # assert self.model_data["engine_type"] == '.trt'
+        else:
+            self.model_data = np.load(str(model_path), allow_pickle=True)
+            model_param = self.model_data[1]
+            self.data_info = self.model_data[0]
+
         self.runtime= trt.Runtime(self.logger)
-        self.engine = self.runtime.deserialize_cuda_engine(self.trt_info[1])
+        self.engine = self.runtime.deserialize_cuda_engine(model_param)
         self.context = self.engine.create_execution_context()
         self.h_input = cuda.pagelocked_empty(trt.volume(self.context.get_binding_shape(0)), dtype=np.float32)
         self.h_output = cuda.pagelocked_empty(trt.volume(self.context.get_binding_shape(1)), dtype=np.float32)
@@ -25,7 +39,6 @@ class TrtBase:
         self.d_output = cuda.mem_alloc(self.h_output.nbytes)
         self.stream = cuda.Stream()
         self.out_size = self.context.get_binding_shape(1)
-
 
     def forward(self, img):
         '''
@@ -42,7 +55,7 @@ class TrtBase:
         return out
 
     def get_data_info(self):
-        return self.trt_info[0]
+        return self.data_info
 
 
 

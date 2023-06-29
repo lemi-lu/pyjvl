@@ -18,6 +18,7 @@ from pyjvl.core.optimizers.optimizers import _OPTIMIZERS_REGISTRY
 from pyjvl.core.optimizers.schedulers import _SCHEDULERS_REGISTRY
 from pyjvl.core.registry import Registry
 from pyjvl.core.utilities.apply_func import get_callable_dict
+from pyjvl.core.utilities.file import obj_from_pkl, obj_to_pkl
 
 
 class GeneralModel(pl.LightningModule):
@@ -218,7 +219,7 @@ class GeneralModel(pl.LightningModule):
 
     @classmethod
     def export_trt_engine(cls, onnx_file_path, input_shape, engine_file_path=None, max_batchsize=1, **kwargs):
-        """Takes an ONNX file and creates a TensorRT engine file. TensorRT-8.x.x.x
+        """Takes an ONNX file and creates a TensorRT engine file. just verify OK in TensorRT-8.5.3.x
         input_shape: [N, C, H, W]
         """
         import tensorrt as trt
@@ -234,10 +235,10 @@ class GeneralModel(pl.LightningModule):
             builder.max_batch_size = max_batchsize
             # Parse model file
             if not os.path.exists(onnx_file_path):
-                print(f"ONNX file {onnx_file_path} not found, export_onnx.py to generate it")
+                print(f"ONNX file {onnx_file_path} not found, should run self.export_onnx() firstly")
                 return None
             with open(onnx_file_path, "rb") as model:
-                print("Beginning ONNX file parsing")
+                print("parsing ONNX file ...")
                 if not parser.parse(model.read()):
                     print("ERROR: Failed to parse the ONNX file.")
                     for error in range(parser.num_errors):
@@ -247,49 +248,56 @@ class GeneralModel(pl.LightningModule):
             # *.onnx is generated with different batch size.
             # but here to Reshape input to batch size 1
             network.get_input(0).shape = input_shape
-            print(f"Building an engine from file {onnx_file_path}...")
-            network_serl = builder.build_serialized_network(network, config)
-            # engine = runtime.deserialize_cuda_engine(plan)
+            print(f"Build a TRT engine from file {onnx_file_path}...")
+            engine_bytes = None
+            try:
+                engine_bytes = builder.build_serialized_network(network, config)
+            except AttributeError:
+                engine = builder.build_engine(network, config)
+                engine_bytes = engine.serialize()
+                del engine
+            assert engine_bytes
             if engine_file_path is None:
                 engine_file_path = onnx_file_path.replace(".onnx", ".trt")
-            print(f"Completed. Out file {engine_file_path}")
+            print(f"Converted. TRT engine file: {engine_file_path}")
             with open(engine_file_path, "wb") as f:
-                f.write(network_serl)
-            return network_serl
+                f.write(engine_bytes)
+            return engine_bytes
 
-    def export_runtime_model(self, out_model_path, input_shape, out_type=".onnx", **kwargs):
+    def export_runtime_model(self, out_model_path, input_shape, engine_type=".onnx", **kwargs):
         """
-        1. 沿用*.npy模型, 先兼容适配M35代码;
-        2. 下一版本, 需要同步调整export_model()和OrtBase()
-        Input:
-            out_model_path: should be *.npy file
+        export_runtime_model() and OrtBase() shoube be consistent.
+        Param:
+            out_model_path: str, should be *.jdl file
             input_shape:[n,c,h,w]
-            out_type: one of ['.onnx', '.trt', '.ovn']
+            engine_type: one of ['.onnx', '.trt', '.ovn']
         Output:
-            .npy file, include model and data infos
+            out_model_path: *.jdl file
+            tmp_file: *.onnx, *.trt
         """
-        assert out_model_path[-4:] == '.npy'
-        import numpy as np
+        assert out_model_path[-4:] == '.jdl'
         onnx_path = out_model_path[:-4] + ".onnx"
         onnx_simp = self.export_onnx(onnx_path, input_shape, ret_onnx=True, **kwargs)
         data_info = self.hparams.data_info
-        print("export_onnx() done.")
-        model_info = {
-            'class': str(self.__class__)[8:-2],
-            'model_type': out_type,
+        print(">> [1] export_onnx() done.")
+        datas = {
+            "data_info": data_info,
+            'inf_class': str(self.__class__)[8:-2],
+            'engine_type': engine_type,
+            'model': None,
         }
-        if out_type=='.onnx':
-            datas = [data_info, onnx_simp, model_info]
-        elif out_type=='.trt':
+        if engine_type=='.onnx':
+            datas['model'] = onnx_simp
+        elif engine_type=='.trt':
+            print(">> [2] Converting TRT engine...")
             trt_engine_path = out_model_path[:-4] + ".trt"
-            import tensorrt as trt
-            max_bs = kwargs.get("max_batchsize", 1)
+            max_bs = kwargs.get("max_batchsize", 16)
             engine_info = self.export_trt_engine(onnx_path, input_shape, trt_engine_path, max_batchsize=max_bs)
             with open(trt_engine_path, "rb") as f:
                 engine_info = f.read()
-                datas = [data_info, engine_info, model_info]
+                datas['model'] = engine_info
         else:
-            datas = [data_info, onnx_simp, model_info]
-        np.save(out_model_path, datas)
-        print(f'export {out_model_path} done. out_type is {out_type} ')
+            datas['model'] = onnx_simp
+        obj_to_pkl(datas, out_model_path)
+        print(f'export model_file done: {out_model_path}. engine_type: {engine_type} ')
         return
