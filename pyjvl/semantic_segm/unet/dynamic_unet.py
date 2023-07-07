@@ -20,7 +20,7 @@ from .decoder import UnetDecoder
 
 from pyjvl.core.data import DatasetInfo
 from pyjvl.core.data import SemanticSegmDataset
-from pyjvl.core.utilities.region import mask_to_rle, rle_scale
+from pyjvl.core.utilities.region import mask_to_rle, rle_scale, rle_to_mask
 from pyjvl.semantic_segm.core.model import SegmentationModel
 from pyjvl.semantic_segm.core.losses import dice_loss, multiclass_dice_coeff, dice_coeff, tversky_loss
 
@@ -211,16 +211,17 @@ class DynamicUnet(SegmentationModel):
             "dice_score": dice_score,
         }
 
-    def predict(self, x, img_sizes, area_threshold=30, width_threshold=0, height_threshold=0, rle_tfm=None):
+    def predict(self, x, img_sizes, area_threshold=30, width_threshold=0, height_threshold=0, rle_tfm=None,
+                seg_threshold=0, **kwargs):
         """Inference method. Switch model to `eval` mode, call `.forward(x)` with `torch.no_grad()`
         Args:
             x: 4D torch tensor with shape (batch_size, channels, height, width)
             img_sizes: The width and height of the original image
-            area_threshold: Float, filter mask region by setting area threshold.
-            width_threshold: Float, filter mask region by setting width threshold.
-            height_threshold: Float, filter mask region by setting height threshold.
+            seg_threshold: Float, 0~1, to segment the foreground. If > seg_threshold, the pixel will be foreground.
+            area_threshold: Float (in network's input_shape), filter mask region by setting area threshold.
+            width_threshold: Float (in network's input_shape), filter mask region by setting width threshold.
+            height_threshold: Float (in network's input_shape), filter mask region by setting height threshold.
             rle_tfm: If there is a data transform, it needs to be done
-
         Return:
             outputs: [{
                     "regions": all_regions[i], # regions output format is : [[xs1, xe1, y1], [xs2, xe2, y2], ....]
@@ -238,23 +239,25 @@ class DynamicUnet(SegmentationModel):
                                         area_threshold=area_threshold,
                                         width_threshold=width_threshold,
                                         height_threshold=height_threshold,
-                                        rle_tfm=rle_tfm)
+                                        rle_tfm=rle_tfm,
+                                        seg_threshold=seg_threshold,
+                                        **kwargs)
 
     @classmethod
     def post_process(cls, output, input_sizes, img_sizes, classes, area_threshold, width_threshold, height_threshold,
-                     rle_tfm=None, with_logits=True):
+                     rle_tfm=None, seg_threshold=0, with_logits=True, **kwargs):
         """
         Args:
             output: output from model
             input_sizes: List[Tuple(int, int)], model's input image sizes
             img_sizes: List[Tuple(int, int, int)] ,real image's size
             classes: List[str], labelset of model/dataset.
-            area_threshold: Float, filter mask region by setting area threshold.
-            width_threshold: Float, filter mask region by setting width threshold.
-            height_threshold: Float, filter mask region by setting height threshold.
+            seg_threshold: Float, 0~1, to segment the foreground. If > seg_threshold, the pixel will be foreground.
+            area_threshold: Float (in network's input_shape), filter mask region by setting area threshold.
+            width_threshold: Float (in network's input_shape), filter mask region by setting width threshold.
+            height_threshold: Float (in network's input_shape), filter mask region by setting height threshold.
             rle_tfm: Callable, a function to convert model's masks output, example: `fn(mask, input_size, image_size)
             with_logits (bool): indicate the output is logits.
-
         Return:
             outputs: [{
                     "regions": all_regions[i], # regions output format is : [[xs1, xe1, y1], [xs2, xe2, y2], ....]
@@ -270,33 +273,40 @@ class DynamicUnet(SegmentationModel):
         else:
             prob_outputs = output.float()
         # The result of each image prediction is converted to mask image
+        if seg_threshold > 0:
+            prob_outputs[prob_outputs < seg_threshold] = 0
         for pred_i, input_size, img_size in zip(prob_outputs, input_sizes, img_sizes):
             # get label connected regions of an integer array.
             # Get how many categories the picture predicts
-            pred_thresh, pred_mask = pred_i.max(dim=0)
+            pred_score, pred_class_id = pred_i.max(dim=0)
             # get measure properties of labeled image regions.
-            pred_mask = pred_mask.cpu().numpy().astype(np.uint8)
-            num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(pred_mask, connectivity=8)
+            pred_class_id = pred_class_id.cpu().numpy().astype(np.uint8)
+            # stats: 5*num, 5: (x_l, y_t, w, h, area); centroids: 2*num, 2: (x_c, y_c); label: img_w * img_h, ndarray, elem is 1~num_comp
+            num_comp, label, stats, centroids = cv2.connectedComponentsWithStats(pred_class_id, connectivity=8)
             single_scores = []
             single_regions = []
             single_labels = []
-            for idx, stats_centroids in enumerate(zip(stats, centroids)):
-                (l_x, l_y, l_w, l_h, l_area), centroid = stats_centroids
+            idxs_ignore = []
+            for idx, stat in enumerate(stats):
+                l_x, l_y, l_w, l_h, l_area = stat
                 if l_area < area_threshold or l_w < width_threshold or l_h < height_threshold:
-                    # Filter out the region area less than the region area
-                    label[label == idx] = 0
-                    num_labels = num_labels - 1
+                    # label[label == idx] = 0
+                    idxs_ignore.append(idx)
 
-            for k in range(1, num_labels):
-                single_pred_pixel = list(set(label.flatten().tolist()))[k]
-                single_pred_label = label.copy()
-                single_pred_label[single_pred_label != single_pred_pixel] = 0
-                rle = mask_to_rle(single_pred_label)
+            pred_score_arr = pred_score.cpu().numpy()
+            for k in range(1, num_comp):
+                if len(idxs_ignore) > 0 and k in idxs_ignore:
+                    continue
+                current_label_mask = label.copy()
+                current_label_mask[current_label_mask != k] = 0
+                rle = mask_to_rle(current_label_mask)
                 if len(rle) > 0:
+                    # connot use centroid, because centroids may be not in concave region
                     x_pixel, y_pixel = rle[0][0], rle[0][-1]
-                    single_scores.append(float(pred_thresh[y_pixel, x_pixel]))
-                    pixel_label = pred_mask[y_pixel, x_pixel]
-                    single_labels.append(classes[pixel_label])
+                    score_m = pred_score_arr[current_label_mask == k].max()
+                    single_scores.append(float(score_m))
+                    current_class_id = pred_class_id[y_pixel, x_pixel]
+                    single_labels.append(classes[current_class_id])
                     if rle_tfm is not None:
                         rle = rle_tfm(rle, input_size, img_size)
                     else:

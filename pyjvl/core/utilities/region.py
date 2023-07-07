@@ -6,7 +6,7 @@ import numpy as np
 import cv2
 
 __all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons',
-           'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou',
+           'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou', 'rle_to_polygons',
            'box_to_rle', 'rle_scale', 'mask_to_box', 'mask_to_boxes', 'box_scale']
 
 
@@ -185,6 +185,10 @@ def rle_to_mask(rle, img_shape=None):
     for xs, xe, y in rle:
         mask[y, xs:xe + 1] = 1
     return mask
+
+
+def rle_to_polygons(rle, area_threshold=25):
+    return mask_to_polygons(rle_to_mask(rle), area_threshold)
 
 
 def polygon_to_bbox(poly):

@@ -892,7 +892,7 @@ class BaseDataset:
             True: only show predicted distribution with ":PRED". ['GT'] -> ['GT:PRED'] (info['score'] is not None.)
                 - eg: classes: 'apple', 'pear' -> 'apple', 'pear', 'apple:PRED', 'prer:PRED'
         sub_func: func(item)
-            eg 1: lambda item: get_image_shape(item['img_path])
+            eg 1: lambda item: get_img_shape(item['img_path])
             eg 2:
                 def get_img_type(item):
                     osp.basename(str(item['img_path']))[-4:]
