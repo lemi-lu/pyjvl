@@ -33,6 +33,7 @@ class OrtBase:
             trt_cache_path: trt engine file cache path
             batch_size: onnxruntime inference batch_size
         """
+        model_path = str(model_path)
         assert model_path[-4:] in ['.jdl', '.npy']
         if model_path[-4:] == '.jdl':
             self.model_data = obj_from_pkl(model_path)
@@ -41,7 +42,7 @@ class OrtBase:
             self.engine_type = self.model_data["engine_type"]
             # self.inf_class = self.model_data["inf_class"]
         else: # Compatible with old *.npy model file
-            self.model_data = np.load(str(model_path), allow_pickle=True)
+            self.model_data = np.load(model_path, allow_pickle=True)
             model_param = self.model_data[1]
             self.data_info = self.model_data[0]
             self.engine_type = self.model_data[2]['model_type'] if len(self.model_data) >= 3 else None
@@ -96,8 +97,9 @@ class OrtBase:
     def get_data_info(self):
         return self.data_info
 
-    def predict(self):
-        pass
+    def predict(self, imgs):
+        out = self.forward(imgs)
+        return out
 
     def predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []

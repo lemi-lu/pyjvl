@@ -269,7 +269,7 @@ class DynamicUnet(SegmentationModel):
         all_scores = []
         all_labels = []
         if with_logits:
-            prob_outputs = F.softmax(output, dim=1).float()
+            prob_outputs = F.softmax(output, dim=1).float() # (N, num_class+1, H, W)
         else:
             prob_outputs = output.float()
         # The result of each image prediction is converted to mask image
@@ -281,7 +281,7 @@ class DynamicUnet(SegmentationModel):
             pred_score, pred_class_id = pred_i.max(dim=0)
             # get measure properties of labeled image regions.
             pred_class_id = pred_class_id.cpu().numpy().astype(np.uint8)
-            # stats: 5*num, 5: (x_l, y_t, w, h, area); centroids: 2*num, 2: (x_c, y_c); label: img_w * img_h, ndarray, elem is 1~num_comp
+            # stats: (num,5), 5: (x_l, y_t, w, h, area); centroids: (num, 2), 2: (x_c, y_c); label: (H,W), ndarray, elem is 0~num_comp-1
             num_comp, label, stats, centroids = cv2.connectedComponentsWithStats(pred_class_id, connectivity=8)
             single_scores = []
             single_regions = []
@@ -290,9 +290,7 @@ class DynamicUnet(SegmentationModel):
             for idx, stat in enumerate(stats):
                 l_x, l_y, l_w, l_h, l_area = stat
                 if l_area < area_threshold or l_w < width_threshold or l_h < height_threshold:
-                    # label[label == idx] = 0
                     idxs_ignore.append(idx)
-
             pred_score_arr = pred_score.cpu().numpy()
             for k in range(1, num_comp):
                 if len(idxs_ignore) > 0 and k in idxs_ignore:

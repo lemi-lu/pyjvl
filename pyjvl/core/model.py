@@ -275,6 +275,7 @@ class GeneralModel(pl.LightningModule):
             out_model_path: *.jdl file
             tmp_file: *.onnx, *.trt
         """
+        out_model_path = str(out_model_path)
         assert out_model_path[-4:] == '.jdl'
         onnx_path = out_model_path[:-4] + ".onnx"
         onnx_simp = self.export_onnx(onnx_path, input_shape, ret_onnx=True, **kwargs)

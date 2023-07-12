@@ -18,6 +18,7 @@ class TrtBase:
         Param:
             model_path: onnx model path, one of ['.jdl', '.npy']
         '''
+        model_path = str(model_path)
         assert model_path[-4:] in ['.jdl', '.npy']
         self.logger = trt.Logger(trt.Logger.WARNING)
         if model_path[-4:] == '.jdl':
@@ -26,7 +27,7 @@ class TrtBase:
             self.data_info = self.model_data["data_info"]
             # assert self.model_data["engine_type"] == '.trt'
         else:
-            self.model_data = np.load(str(model_path), allow_pickle=True)
+            self.model_data = np.load(model_path, allow_pickle=True)
             model_param = self.model_data[1]
             self.data_info = self.model_data[0]
 
