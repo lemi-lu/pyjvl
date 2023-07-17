@@ -7,7 +7,7 @@ import cv2
 
 __all__ = ['polygon_to_mask', 'mask_to_polygon', 'mask_to_polygons',
            'mask_to_rle', 'rle_to_mask', 'polygon_to_bbox', 'calc_polygon_iou', 'rle_to_polygons',
-           'box_to_rle', 'rle_scale', 'mask_to_box', 'mask_to_boxes', 'box_scale']
+           'rle_to_box', 'box_to_rle', 'rle_scale', 'mask_to_box', 'mask_to_boxes', 'box_scale']
 
 
 def _cnt_to_polygon(cnt):

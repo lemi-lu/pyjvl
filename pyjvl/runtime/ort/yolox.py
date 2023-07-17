@@ -7,14 +7,10 @@ from pyjvl.runtime.ort import OrtBase
 
 
 class YoloxOrt(OrtBase):
-    def predict(self, img, input_sizes, img_sizes, box_tfm=None, box_score_thresh=None, box_nms_thresh=None):
+    def predict(self, img, input_sizes, img_sizes, box_tfm=None, box_score_thresh=0.05, box_nms_thresh=0.5):
         out = self.forward(img)
         data_info = self.get_data_info()
         labelset = data_info.labelset
-        if box_nms_thresh != None:
-            res = YOLOX.post_process(out, input_sizes, img_sizes, labelset, box_tfm=box_tfm,
-                                 box_score_thresh=box_score_thresh, box_nms_thresh=box_nms_thresh)
-        else:
-            res = YOLOX.post_process(out, input_sizes, img_sizes, labelset, box_tfm=box_tfm,
-                                     box_score_thresh=box_score_thresh)
+        res = YOLOX.post_process(out, input_sizes, img_sizes, labelset, box_tfm=box_tfm,
+                                box_score_thresh=box_score_thresh, box_nms_thresh=box_nms_thresh)
         return res
