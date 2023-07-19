@@ -23,7 +23,7 @@ PROVIDER_DICT = {
 
 
 class OrtBase:
-    def __init__(self, model_path, devices=['cuda'], **kwargs):
+    def __init__(self, model_path, devices=['cuda', 'cpu'], **kwargs):
         """
         Args:
             model_path: onnx model path, one of ['.jdl', '.npy']
@@ -49,7 +49,7 @@ class OrtBase:
         self.devices = devices
         self.sess = self._init_ort_session(model_param, devices, **kwargs)
         self.input_name = self.sess.get_inputs()[0].name
-        self.output_name = self.sess.get_outputs()[0].name
+        # self.output_name = self.sess.get_outputs()[0].name
 
         # Warmup the model
         input_shape = self.sess.get_inputs()[0].shape
@@ -59,8 +59,11 @@ class OrtBase:
 
     def _init_ort_session(self, onnx_model_path, devices, **kwargs):
         available_prs = ort.get_available_providers()
-        providers = [PROVIDER_DICT[dev] for dev in devices
-                        if PROVIDER_DICT[dev] in available_prs]
+        if devices is not None:
+            providers = [PROVIDER_DICT[dev] for dev in devices
+                            if PROVIDER_DICT[dev] in available_prs]
+        else:
+            providers=[ ("CUDAExecutionProvider", {"cudnn_conv_use_max_workspace": "1", "cudnn_conv_algo_search": "EXHAUSTIVE"}), "CPUExecutionProvider"]
 
         sess_options = kwargs.get('sess_options', None)
         provider_options = kwargs.get('provider_options', None)
@@ -90,9 +93,9 @@ class OrtBase:
         '''
         if not isinstance(img, np.ndarray):
             img = img.cpu().numpy()
-        pred_onnx = self.sess.run([self.output_name], {self.input_name: img})
-        out = torch.from_numpy(pred_onnx[0])
-        return out
+        # outputs = self.sess.run([self.output_name], {self.input_name: img})
+        outputs = self.sess.run(None, {self.input_name: img})
+        return outputs[0] if len(outputs)==1 else outputs
 
     def get_data_info(self):
         return self.data_info

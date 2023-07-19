@@ -11,14 +11,20 @@ from torch.utils.data import DataLoader
 from pyjvl.core.data import DatasetInfo, ObjDetectionLabelInfoList, AnomalyLabelInfoList
 from torchvision import transforms
 from pyjvl.core.utilities import *
+from pyjvl.core.model import GeneralModel
 from .modules.model import *
 from .modules.utils import *
 import itertools
 from pyjvl.core.registry import Registry
 from tqdm import auto
+from torch.nn import functional as F
+from typing import Any, Callable, cast, Dict, Optional, Union
+
+_DEVICE = Union[torch.device, str, int]
+_MAP_LOCATION_TYPE = Optional[Union[_DEVICE, Callable[[_DEVICE], _DEVICE], Dict[_DEVICE, _DEVICE]]]
 
 
-class EfficientAD(pl.LightningModule):
+class EfficientAD(GeneralModel):
     def __init__(self,
                  data_info: DatasetInfo = None,
                  learning_rate: float = 1e-4,
@@ -29,6 +35,12 @@ class EfficientAD(pl.LightningModule):
                  use_local_code=True,
                  lr_scheduler=None,
                  **kwargs) -> None:
+        '''
+        hard_loss: bool, to limit the StudentNet's losses to the most relevant parts of the image for backward.
+        mode: one of ['combined', 'global', 'local']
+        scale: model size, one of ['large', 'small']
+        use_local_code: Valid only when mode in ['combined', 'global']
+        '''
         super().__init__()
         self.hparams.update({
             'data_info': data_info,
@@ -41,7 +53,8 @@ class EfficientAD(pl.LightningModule):
             'use_local_code': use_local_code,
         })
 
-        self.t = transforms.Compose([
+        # !!! 转成的runtime onnx，不会做Normalize。需要外部实现
+        self.tfm_norm = transforms.Compose([
             transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
         ])
 
@@ -49,44 +62,43 @@ class EfficientAD(pl.LightningModule):
             self.out_c = 768
         else:
             self.out_c = 120
+        # for store max_score during validation
         self.score_lst = []
         self.score_lst_local = []
         self.score_lst_global = []
         self.target_lst = []
+
         self.auroc = 0
         self.best_auroc = 0
         self.dataloader = None
-        self.build_model()
+        self.build_model(map_location=kwargs.get("map_location", None))
 
-    def build_model(self):
+    def build_model(self, map_location=None):
+        assert self.hparams['scale'] in ['large', 'small']
+        current_dir = os.path.dirname(os.path.abspath(__file__))
         if self.hparams['scale'] == 'large':
-            self.teacher = TSNet(out_c=self.out_c, act='ReLU', norm='none', scale='large', fix=True)
-            current_dir = os.path.dirname(os.path.abspath(__file__))
             model_path = os.path.join(current_dir, 'modules', 'Teacher_M.pth')
-            self.teacher.load_state_dict(torch.load(model_path))
-            if self.hparams['mode'] in ['combined', 'local']:
-                self.student_local = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
-            if self.hparams['mode'] in ['combined', 'global']:
-                self.student_global = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
-                if self.hparams['use_local_code']:
-                    self.autoencoder = AutoEncoderLocal(out_c=self.out_c, act='GeLU', norm='None')
-                else:
-                    self.autoencoder = AutoEncoder(out_c=self.out_c, act='GeLU', norm='None')
         else:
-            self.teacher = TSNet(out_c=self.out_c, act='ReLU', norm='none', scale='small', fix=True)
-            current_dir = os.path.dirname(os.path.abspath(__file__))
             model_path = os.path.join(current_dir, 'modules', 'Teacher_S.pth')
-            self.teacher.load_state_dict(torch.load(model_path))
-            if self.hparams['mode'] in ['combined', 'local']:
-                self.student_local = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
-            if self.hparams['mode'] in ['combined', 'global']:
-                self.student_global = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
-                if self.hparams['use_local_code']:
-                    self.autoencoder = AutoEncoderLocal(out_c=self.out_c, act='GeLU', norm='None')
-                else:
-                    self.autoencoder = AutoEncoder(out_c=self.out_c, act='GeLU', norm='None')
+        self.teacher = TSNet(out_c=self.out_c, act='ReLU', norm='none', scale=self.hparams['scale'], fix=True)
+        if map_location is None:
+            map_location = cast(_MAP_LOCATION_TYPE, lambda storage, loc: storage)
+        self.teacher.load_state_dict(torch.load(model_path, map_location=map_location))
+
+        # 'combined': student_local + student_global + autoencoder;
+        # 'local': student_local
+        # 'global': student_global + autoencoder
+        if self.hparams['mode'] in ['combined', 'local']:
+            self.student_local = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
+        if self.hparams['mode'] in ['combined', 'global']:
+            self.student_global = TSNet(out_c=self.out_c, act='GeLU', scale='large', norm='LayerNorm')
+            if self.hparams['use_local_code']:
+                self.autoencoder = AutoEncoderLocal(out_c=self.out_c, act='GeLU', norm='None')
+            else:
+                self.autoencoder = AutoEncoder(out_c=self.out_c, act='GeLU', norm='None')
 
         if self.hparams['mode'] == 'combined':
+            # 分位数
             self.register_buffer('qast', torch.zeros(1))
             self.register_buffer('qbst', torch.zeros(1))
             self.register_buffer('qaae', torch.zeros(1))
@@ -95,7 +107,58 @@ class EfficientAD(pl.LightningModule):
         self.register_buffer('teacher_mean_sum', torch.zeros(1, self.out_c, 1, 1))
         self.register_buffer('teacher_std_sum', torch.zeros(1, self.out_c, 1, 1))
 
-    def forward(self, img_global, img_local):
+    def forward(self, img, target=None):
+        DST = None
+        DSA = None
+        DAE = None
+        img_global = None
+        if self.hparams['mode'] in ['combined', 'global']:
+            img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+        # teacher, not need to train
+        with torch.no_grad():
+            if self.hparams['mode'] in ['combined', 'global']:
+                feature_t_g = self.teacher(img_global)
+                feature_t_g = (feature_t_g - self.teacher_mean_sum) / self.teacher_std_sum
+            if self.hparams['mode'] in ['combined', 'local']:
+                feature_t_l = self.teacher(img)
+                feature_t_l = (feature_t_l - self.teacher_mean_sum) / self.teacher_std_sum
+
+        if self.hparams['mode'] in ['combined', 'global']:
+            if self.hparams['use_local_code']:
+                feature_ae = self.autoencoder(feature_t_g)
+            else:
+                feature_ae = self.autoencoder(img_global)
+            feature_s_g = self.student_global(img_global)
+            DSA = torch.pow((feature_s_g - feature_ae), 2) # DSA: Data for STAE
+            DAE = torch.pow((feature_t_g - feature_ae), 2)
+
+        if self.hparams['mode'] in ['combined', 'local']:
+            feature_s_l = self.student_local(img)
+            DST = torch.pow((feature_t_l - feature_s_l), 2)
+        if target is not None:
+            return DST, DSA, DAE
+        else:
+            ''' predict_amap '''
+            raw_amap = None
+            if self.hparams['mode'] == 'combined':
+                DST = torch.mean(DST, dim=1, keepdim=True)
+                DSA = torch.mean(DSA, dim=1, keepdim=True)
+                DST = F.interpolate(DST, size=(256, 256), mode='bilinear', align_corners=False)
+                DSA = F.interpolate(DSA, size=(256, 256), mode='bilinear', align_corners=False)
+
+                MST = 0.1 * (DST - self.qast) / (self.qbst - self.qast)
+                MSA = 0.1 * (DSA - self.qaae) / (self.qbae - self.qaae)
+                raw_amap = MST / 2 + MSA / 2
+            elif self.hparams['mode'] == 'local':
+                DST = torch.mean(DST, dim=1, keepdim=True)
+                raw_amap = F.interpolate(DST, size=(256, 256), mode='bilinear', align_corners=False)
+            elif self.hparams['mode'] == 'global':
+                DSA = torch.mean(DSA, dim=1, keepdim=True)
+                raw_amap = F.interpolate(DSA, size=(256, 256), mode='bilinear', align_corners=False)
+            amap = 2 * torch.sigmoid(raw_amap) - 1
+            return amap
+
+    def forward_bak(self, img_global, img_local):
         DST = None
         DSA = None
         DAE = None
@@ -119,7 +182,6 @@ class EfficientAD(pl.LightningModule):
         if self.hparams['mode'] in ['combined', 'local']:
             s_feature_local = self.student_local(img_local)
             DST = torch.pow((t_feature_local - s_feature_local), 2)
-
         return DST, DSA, DAE
 
     def setup(self, stage):
@@ -136,8 +198,8 @@ class EfficientAD(pl.LightningModule):
             img, infos = batch
             if torch.cuda.is_available():
                 img = img.cuda()
-            img = self.t(img)
-            img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+            img = self.tfm_norm(img)
+            img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
             with torch.no_grad():
                 feature = self.teacher(img_global)
             mean = feature.mean(dim=(0, 2, 3))
@@ -150,14 +212,8 @@ class EfficientAD(pl.LightningModule):
 
     def training_step(self, batch, batch_idx):
         img, info = batch
-        img = self.t(img)
-        img_global = None
-        img_local = None
-        if self.hparams['mode'] in ['combined', 'global']:
-            img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
-        if self.hparams['mode'] in ['combined', 'local']:
-            img_local = img
-        DST, DSA, DAE = self.forward(img_global, img_local)
+        img = self.tfm_norm(img)
+        DST, DSA, DAE = self.forward(img, info)
         loss_ST = 0
         loss_AE = 0
         loss_SA = 0
@@ -177,9 +233,9 @@ class EfficientAD(pl.LightningModule):
             self.log('loss_ST', loss_ST.item(), prog_bar=True, on_step=True, on_epoch=False)
             self.log('loss_SA', loss_SA.item(), prog_bar=True, on_step=True, on_epoch=False)
             self.log('loss_AE', loss_AE.item(), prog_bar=True, on_step=True, on_epoch=False)
-        if self.hparams['mode'] == 'local':
+        elif self.hparams['mode'] == 'local':
             self.log('loss_ST', loss_ST.item(), prog_bar=True, on_step=True, on_epoch=False)
-        if self.hparams['mode'] == 'global':
+        elif self.hparams['mode'] == 'global':
             self.log('loss_SA', loss_SA.item(), prog_bar=True, on_step=True, on_epoch=False)
             self.log('loss_AE', loss_AE.item(), prog_bar=True, on_step=True, on_epoch=False)
         return {"loss": loss}
@@ -195,23 +251,23 @@ class EfficientAD(pl.LightningModule):
                 img, infos = batch
                 if self.device.type == 'cuda':
                     img = img.cuda()
-                img = self.t(img)
-                img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+                img = self.tfm_norm(img)
+                img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
                 img_local = img
                 with torch.no_grad():
-                    s_global_feature = self.student_global(img_global)
+                    feature_s_g = self.student_global(img_global)
 
                     if self.hparams['use_local_code']:
-                        t_feature = self.teacher(img_global)
-                        t_feature = (t_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                        e_global_feature = self.autoencoder(t_feature)
+                        feature_t_g = self.teacher(img_global)
+                        feature_t_g = (feature_t_g - self.teacher_mean_sum) / self.teacher_std_sum
+                        feature_ae = self.autoencoder(feature_t_g)
                     else:
-                        e_global_feature = self.autoencoder(img_global)
-                    s_local_feature = self.student_local(img_local)
-                    t_local_feature = self.teacher(img_local)
-                    t_local_feature = (t_local_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                DST = torch.mean(torch.pow(t_local_feature - s_local_feature, 2), dim=1)[:, None, ...]
-                DSA = torch.mean(torch.pow(s_global_feature - e_global_feature, 2), dim=1)[:, None, ...]
+                        feature_ae = self.autoencoder(img_global)
+                    feature_s_l = self.student_local(img_local)
+                    feature_t_l = self.teacher(img_local)
+                    feature_t_l = (feature_t_l - self.teacher_mean_sum) / self.teacher_std_sum
+                DST = torch.mean(torch.pow(feature_t_l - feature_s_l, 2), dim=1)[:, None, ...]
+                DSA = torch.mean(torch.pow(feature_s_g - feature_ae, 2), dim=1)[:, None, ...]
                 DST = F.interpolate(DST, size=(256, 256), mode='bilinear', align_corners=False)
                 DSA = F.interpolate(DSA, size=(256, 256), mode='bilinear', align_corners=False)
                 DST_list.append(DST)
@@ -232,45 +288,45 @@ class EfficientAD(pl.LightningModule):
             img, infos = batch
             if self.device.type == 'cuda':
                 img = img.cuda()
-            img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+            img = self.tfm_norm(img)
+            img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
             img_local = img
             with torch.no_grad():
                 if self.hparams['mode'] in ['combined', 'global']:
-                    s_global_feature = self.student_global(img_global)
+                    feature_s_g = self.student_global(img_global)
                     if self.hparams['use_local_code']:
-                        t_feature = self.teacher(img_global)
-                        t_feature = (t_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                        e_global_feature = self.autoencoder(t_feature)
+                        feature_t_g = self.teacher(img_global)
+                        feature_t_g = (feature_t_g - self.teacher_mean_sum) / self.teacher_std_sum
+                        feature_ae = self.autoencoder(feature_t_g)
                     else:
-                        e_global_feature = self.autoencoder(img_global)
+                        feature_ae = self.autoencoder(img_global)
                 if self.hparams['mode'] in ['combined', 'local']:
-                    s_local_feature = self.student_local(img_local)
-                    t_local_feature = self.teacher(img_local)
-                    t_local_feature = (t_local_feature - self.teacher_mean_sum) / self.teacher_std_sum
+                    feature_s_l = self.student_local(img_local)
+                    feature_t_l = self.teacher(img_local)
+                    feature_t_l = (feature_t_l - self.teacher_mean_sum) / self.teacher_std_sum
         else:
             img, infos = batch
             if self.device.type == 'cuda':
                 img = img.cuda()
-
-            img = self.t(img)
+            img = self.tfm_norm(img)
             if self.hparams['mode'] == 'combined':
-                img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+                img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
                 img_local = img
 
                 with torch.no_grad():
-                    s_global_feature = self.student_global(img_global)
+                    feature_s_g = self.student_global(img_global)
                     if self.hparams['use_local_code']:
-                        t_feature = self.teacher(img_global)
-                        t_feature = (t_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                        e_global_feature = self.autoencoder(t_feature)
+                        feature_t_g = self.teacher(img_global)
+                        feature_t_g = (feature_t_g - self.teacher_mean_sum) / self.teacher_std_sum
+                        feature_ae = self.autoencoder(feature_t_g)
                     else:
-                        e_global_feature = self.autoencoder(img_global)
-                    s_local_feature = self.student_local(img_local)
-                    t_local_feature = self.teacher(img_local)
-                    t_local_feature = (t_local_feature - self.teacher_mean_sum) / self.teacher_std_sum
+                        feature_ae = self.autoencoder(img_global)
+                    feature_s_l = self.student_local(img_local)
+                    feature_t_l = self.teacher(img_local)
+                    feature_t_l = (feature_t_l - self.teacher_mean_sum) / self.teacher_std_sum
 
-                DST = torch.mean(torch.pow(t_local_feature - s_local_feature, 2), dim=1, keepdim=True)
-                DSA = torch.mean(torch.pow(s_global_feature - e_global_feature, 2), dim=1, keepdim=True)
+                DST = torch.mean(torch.pow(feature_t_l - feature_s_l, 2), dim=1, keepdim=True)
+                DSA = torch.mean(torch.pow(feature_s_g - feature_ae, 2), dim=1, keepdim=True)
                 DST = F.interpolate(DST, size=(256, 256), mode='bilinear', align_corners=False)
                 DSA = F.interpolate(DSA, size=(256, 256), mode='bilinear', align_corners=False)
 
@@ -293,27 +349,27 @@ class EfficientAD(pl.LightningModule):
             elif self.hparams['mode'] == 'local':
                 img_local = img
                 with torch.no_grad():
-                    s_local_feature = self.student_local(img_local)
-                    t_local_feature = self.teacher(img_local)
-                    t_local_feature = (t_local_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                DST = torch.mean(torch.pow(t_local_feature - s_local_feature, 2), dim=1, keepdim=True)
+                    feature_s_l = self.student_local(img_local)
+                    feature_t_l = self.teacher(img_local)
+                    feature_t_l = (feature_t_l - self.teacher_mean_sum) / self.teacher_std_sum
+                DST = torch.mean(torch.pow(feature_t_l - feature_s_l, 2), dim=1, keepdim=True)
                 DST = F.interpolate(DST, size=(256, 256), mode='bilinear', align_corners=False)
                 M_map = DST.reshape(DST.shape[0], -1)
                 max_score, _ = torch.max(M_map, dim=1)
                 max_score = max_score.tolist()
                 self.score_lst = self.score_lst + max_score
             elif self.hparams['mode'] == 'global':
-                img_global = torch.nn.functional.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
+                img_global = F.interpolate(img, size=(256, 256), mode='bilinear', align_corners=False)
                 with torch.no_grad():
-                    s_global_feature = self.student_global(img_global)
+                    feature_s_g = self.student_global(img_global)
 
                     if self.hparams['use_local_code']:
-                        t_feature = self.teacher(img_global)
-                        t_feature = (t_feature - self.teacher_mean_sum) / self.teacher_std_sum
-                        e_global_feature = self.autoencoder(t_feature)
+                        feature_t_g = self.teacher(img_global)
+                        feature_t_g = (feature_t_g - self.teacher_mean_sum) / self.teacher_std_sum
+                        feature_ae = self.autoencoder(feature_t_g)
                     else:
-                        e_global_feature = self.autoencoder(img_global)
-                DSA = torch.mean(torch.pow(s_global_feature - e_global_feature, 2), dim=1, keepdim=True)
+                        feature_ae = self.autoencoder(img_global)
+                DSA = torch.mean(torch.pow(feature_s_g - feature_ae, 2), dim=1, keepdim=True)
                 DSA = F.interpolate(DSA, size=(256, 256), mode='bilinear', align_corners=False)
                 M_map = DSA.reshape(DSA.shape[0], -1)
                 max_score, _ = torch.max(M_map, dim=1)
@@ -350,6 +406,7 @@ class EfficientAD(pl.LightningModule):
             self.log('f1', best_f1_score, on_epoch=True, prog_bar=True)
             self.log('accuracy', best_accuracy, on_epoch=True, prog_bar=True)
             self.log('recall', best_recall, on_epoch=True, prog_bar=True)
+            # clear list at the end of one epoch
             self.target_lst = []
             self.score_lst = []
             self.score_lst_local = []
@@ -366,7 +423,6 @@ class EfficientAD(pl.LightningModule):
         # 定义优化器和调度器
         if self.hparams['optimizer'] == 'Adam':
             optimizer = torch.optim.Adam(model_chain, lr=self.hparams['learning_rate'], weight_decay=1e-5)
-
         elif self.hparams['optimizer'] == 'AdamW':
             optimizer = torch.optim.AdamW(model_chain, lr=self.hparams['learning_rate'], weight_decay=1e-5)
         else:
@@ -481,7 +537,13 @@ class EfficientAD(pl.LightningModule):
             outputs.append(pred_info)
         return AnomalyLabelInfoList(outputs)
 
-    def predict_amap(self, x):
+    def predict_amap(self, img):
+        img = img.to(self.device)
+        amap = self.forward(img, None)
+        amap = amap.cpu().numpy()[:, 0, :, :]
+        return amap
+
+    def predict_amp_bak(self, img):
         x = x.to(self.device)
         amap = None
         if self.hparams['mode'] == 'combined':
@@ -552,11 +614,15 @@ class EfficientAD(pl.LightningModule):
             AnomalyLabelInfoList if to_objdet_info is False
             ObjDetectionLabelInfoList if to_objdet_info is True
         '''
+
+        # !!! best_threshold, ORT时，如何记录下来？
         if score_thresh is None:
             score_thresh = (torch.sigmoid(self.best_threshold).item() - 0.5) * 2
         x = x.to(self.device)
         input_size = x.shape[-2:]
-        amap = self.predict_amap(x)
+        # amap = self.predict_amap(x)
+        amap = self.forward(x, None)
+        amap = amap.cpu().numpy()[:, 0, :, :]
         if to_objdet_info:
             infos = EfficientAD.box_post_process(amap, score_thresh=score_thresh, area_thresh=area_thresh,
                                                  input_size=input_size, image_sizes=image_sizes, box_tfm=rle_tfm, )
@@ -569,7 +635,7 @@ class EfficientAD(pl.LightningModule):
         outputs = []
         for images, infos in auto.tqdm(dataloader):
             images = images.to(self.device)
-            images = self.t(images)
+            images = self.tfm_norm(images)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs
         return outputs

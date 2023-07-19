@@ -3,9 +3,18 @@ Jabil AI/ML Machine Vision Library
 
 # Getting Started
 1.	Installation process
+### develop mode
 ```
 python setup.py develop
 ```
+
+### release mode
+- closed safe source, for projects
+``` python setup.py bdist_wheel BUILD_SO```
+
+- open source (no recommanded)
+``` python setup.py bdist_wheel```
+
 ## run test
 ```
 pytest

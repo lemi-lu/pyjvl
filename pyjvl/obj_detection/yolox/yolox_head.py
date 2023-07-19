@@ -3,7 +3,7 @@ Copyright (C) 2022 JABIL
 
 '''
 import math
-
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -603,7 +603,8 @@ class YOLOXHead(nn.Module):
         all_boxes = []
         all_scores = []
         all_labels = []
-
+        if isinstance(pred, np.ndarray):
+            pred = torch.from_numpy(pred)
         for pred_i, image_shape in zip(pred, image_shapes):
             boxes = xywh2xyxy(pred_i[:, :4])
             boxes = box_ops.clip_boxes_to_image(boxes, image_shape)

@@ -24,6 +24,6 @@ pathlib
 pandas
 dill~=0.3.4
 cython~=0.29.32
-onnx_sim==0.4.17 # <0.4.19
+onnxsim==0.4.17 # <0.4.19
 onnxruntime-gpu==1.14.1
 

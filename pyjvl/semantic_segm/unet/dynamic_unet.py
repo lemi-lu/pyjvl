@@ -268,6 +268,8 @@ class DynamicUnet(SegmentationModel):
         all_regions = []
         all_scores = []
         all_labels = []
+        if isinstance(output, np.ndarray):
+            output = torch.from_numpy(output)
         if with_logits:
             prob_outputs = F.softmax(output, dim=1).float() # (N, num_class+1, H, W)
         else:
