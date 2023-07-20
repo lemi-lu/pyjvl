@@ -446,21 +446,17 @@ class EfficientAD(pl.LightningModule):
                             new_rle = rle_scale(rle, 2, 2)
                             return new_rle
         score_thresh (float):
-        border_coef (float): Image boundary weakening factor, 1.618 means significant weakening,
-                                 1.0 means no weakening
-        border_ratio (0.05): border_size / image_size
+        area_thresh (float):
         out: AnomalyLabelInfoList
         '''
         w_scale_ratio = input_size[-1] / amap.shape[-1]
         h_scale_ratio = input_size[-2] / amap.shape[-2]
-        # to mask
         mask = np.uint8(amap > score_thresh)
         outputs = []
         for idx in range(mask.shape[0]):
             amap_i = amap[idx]
             mask_i = mask[idx]
             image_size = input_size if image_sizes is None else image_sizes[idx]
-            # split connected area
             num_labels, label, stats, centroids = cv2.connectedComponentsWithStats(mask_i, connectivity=8)
             regions, scores = [], []
             for k in range(1, num_labels):
@@ -469,8 +465,6 @@ class EfficientAD(pl.LightningModule):
                     continue
                 mask_i_k = label == k
                 score = (amap_i * mask_i_k).max()
-                # if score < score_thresh:
-                #     continue
                 rle = mask_to_rle(mask_i_k)
                 if len(rle) > 0:
                     rle = rle_scale(rle, w_scale_ratio, h_scale_ratio)
