@@ -765,7 +765,7 @@ class BaseDataset:
         assert self.color_mode in [None, 'L', 'RGB']
         # check whether the image path exists
         if self.imgs and isinstance(self.imgs[0], (str, Path)):
-            for filepath in self.imgs:
+            for filepath in tqdm(self.imgs, desc='check img_path'):
                 if not os.path.exists(filepath):
                     Exception("not exist {filepath}, please check your dataset carefully")
         self.infos.sanity_check()

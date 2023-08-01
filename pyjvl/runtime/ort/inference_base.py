@@ -106,7 +106,7 @@ class OrtBase:
 
     def predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in tqdm(dataloader):
+        for images, infos in tqdm(dataloader, desc='ort predict'):
             images = images.cpu()
             outs = self.predict(images)
             outputs = outputs + outs

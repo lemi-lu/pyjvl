@@ -67,7 +67,7 @@ class Detection(GeneralModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in tqdm(dataloader):
+        for images, infos in tqdm(dataloader, desc="predict"):
             images = images.to(self.device)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs

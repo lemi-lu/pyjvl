@@ -129,6 +129,7 @@ class DynamicUnet(SegmentationModel):
         self.loss_func = loss_func
 
     def to_target_format(self, images, targets):
+        ''' targets: infos'''
         device = images.device
         bs, in_channel, img_h, img_w = images.shape
 
@@ -253,126 +254,6 @@ class DynamicUnet(SegmentationModel):
                                         **kwargs)
 
     @classmethod
-    def _to_regions_with_single_label(cls, prob_outputs, input_sizes, img_sizes, classes,
-                                      area_threshold, width_threshold, height_threshold,
-                                      seg_threshold,
-                                      rle_tfm=None):
-        all_regions = []
-        all_scores = []
-        all_labels = []
-        for pred_i, input_size, img_size in zip(prob_outputs, input_sizes, img_sizes):
-            # get label connected regions of an integer array.
-            # Get how many categories the picture predicts
-            pred_score, pred_class_id = pred_i.max(dim=0)
-            # get measure properties of labeled image regions.
-            pred_class_id = pred_class_id.cpu().numpy().astype(np.uint8)
-            # stats: (num,5), 5: (x_l, y_t, w, h, area); centroids: (num, 2), 2: (x_c, y_c); label: (H,W), ndarray, elem is 0~num_comp-1
-            num_comp, label, stats, centroids = cv2.connectedComponentsWithStats(pred_class_id, connectivity=8)
-            single_scores = []
-            single_regions = []
-            single_labels = []
-            idxs_ignore = []
-            for idx, stat in enumerate(stats):
-                l_x, l_y, l_w, l_h, l_area = stat
-                if l_area < area_threshold or l_w < width_threshold or l_h < height_threshold:
-                    idxs_ignore.append(idx)
-            pred_score_arr = pred_score.cpu().numpy()
-            for k in range(1, num_comp):
-                if len(idxs_ignore) > 0 and k in idxs_ignore:
-                    continue
-                current_label_mask = label.copy()
-                current_label_mask[current_label_mask != k] = 0
-                rle = mask_to_rle(current_label_mask)
-                if len(rle) > 0:
-                    # connot use centroid, because centroids may be not in concave region
-                    x_pixel, y_pixel = rle[0][0], rle[0][-1]
-                    score_m = pred_score_arr[current_label_mask == k].max()
-                    single_scores.append(float(score_m))
-                    current_class_id = pred_class_id[y_pixel, x_pixel]
-                    single_labels.append(classes[current_class_id])
-                    if rle_tfm is not None:
-                        rle = rle_tfm(rle, input_size, img_size)
-                    else:
-                        _h_scale_ratio = img_size[0] / input_size[0]
-                        _w_scale_ratio = img_size[1] / input_size[1]
-                        rle = rle_scale(rle, _w_scale_ratio, _h_scale_ratio)
-                    single_regions.append(rle)
-            all_regions.append(single_regions)
-            all_scores.append(single_scores)
-            all_labels.append(single_labels)
-        return all_regions, all_scores, all_labels
-
-    @classmethod
-    def _to_regions_with_multi_label(cls, prob_outputs, input_sizes, img_sizes, classes,
-                                     area_threshold, width_threshold, height_threshold,
-                                     seg_threshold,
-                                     rle_tfm=None):
-        """
-        Args:
-            prob_outputs (torch.Tensor)
-        """
-        all_regions = []
-        all_scores = []
-        all_labels = []
-
-        pred_masks = (prob_outputs > seg_threshold).cpu().numpy()
-        prob_outputs = prob_outputs.cpu().numpy()
-        for prob, pred_mask, input_size, img_size in zip(prob_outputs, pred_masks, input_sizes, img_sizes):
-
-            single_scores = []
-            single_regions = []
-            single_labels = []
-
-            for cls_idx in range(1, len(classes)):
-                pred_i = pred_mask[cls_idx].astype(np.uint8)  # (ih, iw)
-                prob_i = prob[cls_idx]
-                num_comp, label, stats, centroids = cv2.connectedComponentsWithStats(pred_i, connectivity=8)
-
-                remain_regions = []
-                remain_idxs = []
-
-                # only background
-                if len(stats) < 1:
-                    continue
-
-                # filter out all that do not meet the criteria. (except background)
-                for idx in range(1, len(stats)):
-                    stat = stats[idx]
-                    l_x, l_y, l_w, l_h, l_area = stat
-                    if not (l_area < area_threshold or l_w < width_threshold or l_h < height_threshold):
-                        remain_regions.append([l_x, l_y, l_w, l_h])
-                        remain_idxs.append(idx)
-
-                for remain_region, remain_idx in zip(remain_regions, remain_idxs):
-                    l_x, l_y, l_w, l_h = remain_region
-                    # clip region from label_mask and prob_mask
-                    region_lbl = label[l_y:l_y + l_h, l_x:l_x + l_w]
-                    region_prob = prob_i[l_y:l_y + l_h, l_x:l_x + l_w]
-                    cur_mask = region_lbl == remain_idx
-                    cur_prob = float(region_prob[cur_mask].max())
-                    rle = mask_to_rle(cur_mask)
-
-                    # add offsets to rle
-                    rle[:, 0] += l_x
-                    rle[:, 1] += l_x
-                    rle[:, 2] += l_y
-
-                    if len(rle) > 0:
-                        single_scores.append(cur_prob)
-                        single_labels.append(classes[cls_idx])
-                        if rle_tfm is not None:
-                            rle = rle_tfm(rle, input_size, img_size)
-                        else:
-                            _h_scale_ratio = img_size[0] / input_size[0]
-                            _w_scale_ratio = img_size[1] / input_size[1]
-                            rle = rle_scale(rle, _w_scale_ratio, _h_scale_ratio)
-                        single_regions.append(rle)
-            all_regions.append(single_regions)
-            all_scores.append(single_scores)
-            all_labels.append(single_labels)
-        return all_regions, all_scores, all_labels
-
-    @classmethod
     def post_process(cls, output, input_sizes, img_sizes, classes, area_threshold, width_threshold, height_threshold,
                      rle_tfm=None, seg_threshold=0, with_logits=True, multi_labels=False, **kwargs):
         """
@@ -408,21 +289,69 @@ class DynamicUnet(SegmentationModel):
         if seg_threshold > 0:
             prob_outputs[prob_outputs < seg_threshold] = 0
 
+        all_regions = []
+        all_scores = []
+        all_labels = []
         if multi_labels:
-            all_regions, all_scores, all_labels = cls._to_regions_with_multi_label(prob_outputs, input_sizes,
-                                                                                   img_sizes, classes,
-                                                                                   area_threshold, width_threshold,
-                                                                                   height_threshold,
-                                                                                   seg_threshold,
-                                                                                   rle_tfm)
+            pred_masks = (prob_outputs > seg_threshold).cpu().numpy().astype(np.uint8)
+            probs = prob_outputs.cpu().numpy()
         else:
-            all_regions, all_scores, all_labels = cls._to_regions_with_single_label(prob_outputs, input_sizes,
-                                                                                    img_sizes,
-                                                                                    classes,
-                                                                                    area_threshold, width_threshold,
-                                                                                    height_threshold,
-                                                                                    seg_threshold,
-                                                                                    rle_tfm)
+            probs, _pred_class_ids = prob_outputs.max(dim=1)
+            pred_masks = _pred_class_ids.cpu().numpy().astype(np.uint8)
+            probs = probs.cpu().numpy()
+        for prob, pred_mask, input_size, img_size in zip(probs, pred_masks, input_sizes, img_sizes):
+            single_scores = []
+            single_regions = []
+            single_labels = []
+            for cls_idx in range(1, len(classes)):
+                if multi_labels:
+                    pred_i = pred_mask[cls_idx]  # (ih, iw)
+                    prob_i = prob[cls_idx]
+                else:
+                    pred_i = deepcopy(pred_mask)
+                    pred_i[pred_i != cls_idx] = 0
+                    prob_i = prob
+                # CCL only accepts boolean image
+                num_comp, label, stats, centroids = cv2.connectedComponentsWithStats(pred_i, connectivity=8)
+                if num_comp <= 1:
+                    continue
+
+                remain_regions = []
+                remain_idxs = []
+                # filter out all that do not meet the criteria. (except background)
+                for idx in range(1, len(stats)):
+                    stat = stats[idx]
+                    l_x, l_y, l_w, l_h, l_area = stat
+                    if not (l_area < area_threshold or l_w < width_threshold or l_h < height_threshold):
+                        remain_regions.append([l_x, l_y, l_w, l_h])
+                        remain_idxs.append(idx)
+
+                for remain_region, remain_idx in zip(remain_regions, remain_idxs):
+                    l_x, l_y, l_w, l_h = remain_region
+                    # clip region from label_mask and prob_mask
+                    region_lbl = label[l_y:l_y + l_h, l_x:l_x + l_w]
+                    region_prob = prob_i[l_y:l_y + l_h, l_x:l_x + l_w]
+                    cur_mask = region_lbl == remain_idx
+                    rle = mask_to_rle(cur_mask)
+                    # add offsets to rle
+                    rle[:, 0] += l_x
+                    rle[:, 1] += l_x
+                    rle[:, 2] += l_y
+
+                    if len(rle) > 0:
+                        cur_prob = float(region_prob[cur_mask].max())
+                        single_scores.append(cur_prob)
+                        single_labels.append(classes[cls_idx])
+                        if rle_tfm is not None:
+                            rle = rle_tfm(rle, input_size, img_size)
+                        else:
+                            _h_scale_ratio = img_size[0] / input_size[0]
+                            _w_scale_ratio = img_size[1] / input_size[1]
+                            rle = rle_scale(rle, _w_scale_ratio, _h_scale_ratio)
+                        single_regions.append(rle)
+            all_regions.append(single_regions)
+            all_scores.append(single_scores)
+            all_labels.append(single_labels)
 
         outputs = torch.jit.annotate(List[Dict[str, torch.Tensor]], [])
         num_images = len(all_regions)
@@ -438,7 +367,7 @@ class DynamicUnet(SegmentationModel):
 
     def _predict_dataloader(self, dataloader: DataLoader, **kwargs) -> List[Dict]:
         outputs = []
-        for images, infos in auto.tqdm(dataloader):
+        for images, infos in auto.tqdm(dataloader, desc='predict'):
             images = images.to(self.device)
             outs = self.predict(images, [info.image_size for info in infos], **kwargs)
             outputs += outs

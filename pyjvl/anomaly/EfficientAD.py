@@ -543,7 +543,7 @@ class EfficientAD(GeneralModel):
         amap = amap.cpu().numpy()[:, 0, :, :]
         return amap
 
-    def predict_amp_bak(self, img):
+    def predict_amp_bak(self, x):
         x = x.to(self.device)
         amap = None
         if self.hparams['mode'] == 'combined':
