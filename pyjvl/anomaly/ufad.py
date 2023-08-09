@@ -155,7 +155,7 @@ class UFAD(GeneralModel):
         ng_mask = torch.zeros(n, h, w, dtype=torch.bool)
         ok_mask = torch.zeros(n, h, w, dtype=torch.bool)
         for i, target in enumerate(batch_target):
-            mask = target.to_mask(self.hparams.data_info.labelset, img_shape)
+            mask = target.to_c1_mask(target.to_mask(self.hparams.data_info.labelset, img_shape))
             mask = cv2.resize(mask, (w, h))
             ng_mask[i] = torch.from_numpy(mask != 0)
             kernel = np.array([[0, 1, 1, 1, 0],

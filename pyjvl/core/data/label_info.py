@@ -938,6 +938,8 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
     info.image_size is (H, W) or (H, W, C)
     '''
 
+    FIFYTIONE_SCALE = 2
+
     def __init__(self, info=None):
         super().__init__(info)
         if 'labels' not in self:
@@ -951,11 +953,13 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         read info from fiftyone sample
         '''
         info = super().from_sample(sample, labelset)
-        mask = sample.ground_truth.mask
-        mask = cv2.resize(mask, (mask.shape[1] * 4, mask.shape[0] * 4),
+        gt_mask = sample.ground_truth.mask
+        gt_mask = cv2.resize(gt_mask, (gt_mask.shape[1] * cls.FIFYTIONE_SCALE, gt_mask.shape[0] * cls.FIFYTIONE_SCALE),
                           interpolation=cv2.INTER_NEAREST)
-        info = info.from_mask(mask, labelset)
-        return info
+        gt_mask = cls.from_c1_mask(gt_mask, labelset)
+        gt_info = info.from_mask(gt_mask, labelset)
+
+        return gt_info
 
     def to_sample(self, img_path, dataset_info=None):
         '''
@@ -971,44 +975,96 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             sample['conf'] = float(0)
         else:
             sample['conf'] = float(np.max(np.array(predict_info['scores'])).item())
-        ground_truth_mask = ground_truth_info.to_mask(dataset_info.labelset)
-        predict_mask = predict_info.to_mask(dataset_info.labelset)
+        ground_truth_mask = self.to_c1_mask(ground_truth_info.to_mask(dataset_info.labelset))
+        predict_mask = self.to_c1_mask(predict_info.to_mask(dataset_info.labelset))
         # scale should not be too large. if too big, may cause line-type (scratch) target to break into multiple pieces.
-        scale = 2
+        scale = self.FIFYTIONE_SCALE
         if scale > 1:
             ground_truth_mask = cv2.resize(ground_truth_mask,
-                                        (int(ground_truth_mask.shape[1] / scale), int(ground_truth_mask.shape[0] / scale)),
-                                        interpolation=cv2.INTER_NEAREST)
+                                           (int(ground_truth_mask.shape[1] / scale),
+                                            int(ground_truth_mask.shape[0] / scale)),
+                                           interpolation=cv2.INTER_NEAREST)
             predict_mask = cv2.resize(predict_mask,
-                                    (int(predict_mask.shape[1] / scale), int(predict_mask.shape[0] / scale)),
-                                    interpolation=cv2.INTER_NEAREST)
+                                      (int(predict_mask.shape[1] / scale), int(predict_mask.shape[0] / scale)),
+                                      interpolation=cv2.INTER_NEAREST)
         sample['labels'] = self['labels']
         sample['ground_truth'] = fo.Segmentation(mask=ground_truth_mask)
         sample["predictions"] = fo.Segmentation(mask=predict_mask)
         return sample
 
+    @classmethod
+    def to_c1_mask(cls, mask):
+        """
+        From (H, W, C) to (H, W)
+        """
+        gt_mask = mask & 0xFF
+        pred_mask = mask >> 8
+
+        H, W, C = mask.shape
+        areas = np.count_nonzero(gt_mask.reshape(-1, C), axis=0)  # (C,)
+        inds = np.argsort(areas)
+        gt_tmp_mask = np.zeros((H, W), dtype=mask.dtype)
+        # fill each cls's mask order by mask area
+        for i in reversed(inds):
+            gt_tmp_mask[gt_mask[..., i] != 0] = i
+
+        areas = np.count_nonzero(pred_mask.reshape(-1, C), axis=0)  # (C,)
+        inds = np.argsort(areas)
+        pred_tmp_mask = np.zeros((H, W), dtype=mask.dtype)
+        # fill each cls's mask order by mask area
+        for i in reversed(inds):
+            pred_tmp_mask[[..., i] != 0] = i
+
+        # fill high and low position
+        tmp_mask = gt_tmp_mask | pred_tmp_mask << 8
+        return tmp_mask
+
+    @classmethod
+    def from_c1_mask(cls, mask, labelset):
+        """
+        From (H, W) to (H, W, C)
+        """
+        H, W = mask.shape[:2]
+        gt_mask = mask & 0xFF
+        pred_mask = mask >> 8
+
+        gt_tmp_mask = np.zeros((H, W, len(labelset)), dtype=np.uint16)
+        pred_tmp_mask = np.zeros((H, W, len(labelset)), dtype=np.uint16)
+        for i in range(len(labelset)):
+            gt_tmp_mask[..., i] = gt_mask == i
+            pred_tmp_mask[..., i] = pred_mask == i
+
+        target_mask = gt_tmp_mask | pred_tmp_mask << 8
+        return target_mask
+
     def to_mask(self, labelset, mask_size=None, offset_predict=False):
         '''
         get mask from info and dataset_info
 
-        mask (np.ndarray, np.uint16): (H, W)
+        mask (np.ndarray, np.uint16): (H, W, C)
         mask_size (H, W)
         '''
         if mask_size is None:
             mask_size = (self.image_size[0], self.image_size[1])
-        mask = np.zeros(mask_size, dtype=np.uint16)
+        tmp_mask = np.zeros((*mask_size, len(labelset)), dtype=np.uint16)
+        fg_mask = np.zeros(mask_size, dtype=np.uint16)
         for label, region, score in zip(self['labels'], self['regions'], self['scores']):
-            temp_mask = rle_to_mask(region, mask_size)
-            reverse_mask_targets = dict(zip(labelset, list(range(len(labelset)))))
-            index = reverse_mask_targets[label]
+            mask = rle_to_mask(region, mask_size)
+            label_idx = labelset.index(label)
+            val = label_idx
             if offset_predict and score is not None:
-                index = index << 8
-            mask[temp_mask != 0] |= index
-        return mask
+                val = label_idx << 8  # make sure predict label is on the left of uint16 data buffer
+            else:
+                fg_mask[mask != 0] = 1
+            tmp_mask[..., label_idx][mask != 0] |= val
+
+        # fill bg_mask
+        tmp_mask[..., 0] = 1 - fg_mask
+        return tmp_mask
 
     def from_mask(self, mask, labelset):
         '''
-        mask (np.ndarray, np.uint16): (H, W)
+        mask (np.ndarray, np.uint16): (H, W, C)
         get info from mask and dataset_info
         '''
         labels = []
@@ -1016,7 +1072,6 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
         scores = []
         info = deepcopy(self)
         label_idxs = list(range(1, len(labelset)))
-        label_idxs += [i << 8 for i in label_idxs]
 
         pred_scores_map = dict()
         for l in labelset:
@@ -1027,25 +1082,29 @@ class SemanticSegmLabelInfo(BaseLabelInfo):
             else:
                 pred_scores_map[l] = None
 
-        pred_mask = mask >> 8
-        mask = mask & 0xff
-        for i in label_idxs:
-            is_predict = i >= 0x100
-            if is_predict:
-                i = i >> 8
-                if i not in pred_mask:
-                    continue
-                temp_mask = pred_mask.copy()
-            else:
-                if i not in mask:
-                    continue
-                temp_mask = mask.copy()
-            label = labelset[i]
-            temp_mask[temp_mask != i] = 0
-            region = mask_to_rle(temp_mask)
-            labels.append(label)
-            regions.append(region)
-            scores.append(pred_scores_map[label] if is_predict else None)
+        for label_idx in label_idxs:
+            lbl_mask = mask[..., label_idx]  # (H, W)
+
+            pre_mask = lbl_mask >> 8
+            lbl_mask = lbl_mask & 0xFF
+
+            label = labelset[label_idx]
+
+            if label_idx in lbl_mask:
+                region = mask_to_rle(lbl_mask == label_idx)
+                score = None
+                labels.append(label)
+                regions.append(region)
+                scores.append(score)
+
+            # if predict exist
+            if label_idx in pre_mask:
+                region = mask_to_rle(label_idx == pre_mask)
+                score = pred_scores_map[label]
+                labels.append(label)
+                regions.append(region)
+                scores.append(score)
+
         info['labels'] = labels
         info['regions'] = regions
         info['scores'] = scores
