@@ -739,6 +739,8 @@ class BaseDataset:
             if hasattr(tfm, '__code__'):
                 assert tfm.__code__.co_argcount == 1
                 item = tfm(item)
+            elif hasattr(tfm, '__call__'):
+                item = tfm(item)
         return item
 
     def _to_tensor(self, item):
